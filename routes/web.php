@@ -72,8 +72,10 @@ Route::middleware('auth')->group(function () {
 
     // Investors Management & Private Vaults (المستثمرون - منفصل عن الخزنة الرئيسية)
     Route::get('/investors', [InvestorController::class, 'index'])->name('investors.index');
+    Route::get('/investors/export-excel', [InvestorController::class, 'exportExcel'])->name('investors.export-excel');
     Route::post('/investors', [InvestorController::class, 'store'])->name('investors.store');
     Route::get('/investors/{investor}', [InvestorController::class, 'show'])->name('investors.show');
+    Route::get('/investors/{investor}/export-excel', [InvestorController::class, 'exportInvestorExcel'])->name('investors.investor-export-excel');
     Route::put('/investors/{investor}', [InvestorController::class, 'update'])->name('investors.update');
     Route::delete('/investors/{investor}', [InvestorController::class, 'destroy'])->name('investors.destroy');
     Route::post('/investors/{investor}/deposit', [InvestorController::class, 'deposit'])->name('investors.deposit');

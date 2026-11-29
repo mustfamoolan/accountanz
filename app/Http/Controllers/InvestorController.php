@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Investor;
 use App\Models\InvestorTransaction;
 use App\Services\InvestorVaultService;
+use App\Services\SimpleXlsxExporter;
 use Exception;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
@@ -15,20 +17,104 @@ class InvestorController extends Controller
     {
     }
 
+    /**
+     * Build a filtered query for investor transactions (single investor or all investors).
+     */
+    protected function buildTransactionsQuery(Request $request, ?Investor $investor = null): Builder
+    {
+        $query = InvestorTransaction::with(['creator', 'investor'])
+            ->orderByDesc('transaction_date')
+            ->orderByDesc('id');
+
+        if ($investor) {
+            $query->where('investor_id', $investor->id);
+        } elseif ($request->filled('search')) {
+            $search = trim((string) $request->search);
+            $query->where(function (Builder $q) use ($search) {
+                $q->where('reference_no', 'like', "%{$search}%")
+                    ->orWhere('notes', 'like', "%{$search}%")
+                    ->orWhereHas('investor', function (Builder $invQ) use ($search) {
+                        $invQ->where('name', 'like', "%{$search}%")
+                            ->orWhere('code', 'like', "%{$search}%")
+                            ->orWhere('phone', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        if ($request->filled('from_date')) {
+            $query->whereDate('transaction_date', '>=', $request->from_date);
+        }
+
+        if ($request->filled('to_date')) {
+            $query->whereDate('transaction_date', '<=', $request->to_date);
+        }
+
+        if ($request->filled('type')) {
+            if ($request->type === 'withdrawal') {
+                $query->whereIn('type', ['capital_withdrawal', 'profit_withdrawal']);
+            } elseif (in_array($request->type, ['deposit', 'profit_deposit', 'capital_withdrawal', 'profit_withdrawal'], true)) {
+                $query->where('type', $request->type);
+            }
+        }
+
+        return $query;
+    }
+
+    /**
+     * Transform a transaction model into a consistent frontend payload.
+     */
+    protected function serializeTransaction(InvestorTransaction $tx): array
+    {
+        return [
+            'id' => $tx->id,
+            'reference_no' => $tx->reference_no,
+            'type' => $tx->type,
+            'type_label' => $tx->type_label,
+            'amount' => (float) $tx->amount,
+            'currency' => $tx->currency,
+            'balance_before' => (float) $tx->balance_before,
+            'balance_after' => (float) $tx->balance_after,
+            'total_balance_before' => (float) $tx->total_balance_before,
+            'total_balance_after' => (float) $tx->total_balance_after,
+            'notes' => $tx->notes,
+            'transaction_date' => $tx->transaction_date->toISOString(),
+            'created_at' => $tx->created_at?->toISOString(),
+            'creator' => $tx->creator ? ['name' => $tx->creator->name] : null,
+            'investor' => $tx->investor ? [
+                'id' => $tx->investor->id,
+                'name' => $tx->investor->name,
+                'code' => $tx->investor->code,
+            ] : null,
+        ];
+    }
+
+    /**
+     * Summarize totals for a filtered transactions query.
+     */
+    protected function summarizeTransactions(Builder $query): array
+    {
+        return [
+            'totalDeposits' => (float) (clone $query)->where('type', 'deposit')->sum('amount'),
+            'totalProfitDeposits' => (float) (clone $query)->where('type', 'profit_deposit')->sum('amount'),
+            'totalWithdrawals' => (float) (clone $query)->whereIn('type', ['capital_withdrawal', 'profit_withdrawal'])->sum('amount'),
+            'transactionsCount' => (clone $query)->count(),
+        ];
+    }
+
     public function index(Request $request)
     {
-        $query = Investor::withCount('transactions')->orderBy('name');
+        $investorsQuery = Investor::withCount('transactions')->orderBy('name');
 
         if ($request->filled('search')) {
             $search = trim((string) $request->search);
-            $query->where(function ($q) use ($search) {
+            $investorsQuery->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                   ->orWhere('code', 'like', "%{$search}%")
                   ->orWhere('phone', 'like', "%{$search}%");
             });
         }
 
-        $investors = $query->get();
+        $investors = $investorsQuery->get();
 
         $totalCapital = (float) Investor::sum('capital_balance');
         $totalProfits = (float) Investor::sum('profit_balance');
@@ -36,10 +122,20 @@ class InvestorController extends Controller
         $totalWithdrawnProfits = (float) Investor::sum('total_withdrawn_profits');
         $investorsCount = Investor::count();
 
+        // Filtered log across all investors (used for PDF/Print & period summary)
+        $logQuery = $this->buildTransactionsQuery($request);
+        $allLogTransactions = (clone $logQuery)->get()->map(fn (InvestorTransaction $tx) => $this->serializeTransaction($tx));
+        $periodStats = $this->summarizeTransactions($logQuery);
+
         return Inertia::render('Investors/Index', [
             'investors' => $investors,
+            'allLogTransactions' => $allLogTransactions,
+            'periodStats' => $periodStats,
             'filters' => [
                 'search' => $request->input('search', ''),
+                'from_date' => $request->input('from_date', ''),
+                'to_date' => $request->input('to_date', ''),
+                'type' => $request->input('type', ''),
             ],
             'stats' => [
                 'totalCapital' => $totalCapital,
@@ -51,6 +147,64 @@ class InvestorController extends Controller
                 'investorsCount' => $investorsCount,
             ],
         ]);
+    }
+
+    /**
+     * Export filtered log across all investors to Excel (.xlsx).
+     */
+    public function exportExcel(Request $request, SimpleXlsxExporter $exporter)
+    {
+        $transactions = $this->buildTransactionsQuery($request)->get();
+
+        $headers = [
+            '#',
+            'رقم المرجع',
+            'كود المستثمر',
+            'اسم المستثمر',
+            'نوع العملية',
+            'المبلغ',
+            'العملة',
+            'الرصيد قبل',
+            'الرصيد بعد',
+            'إجمالي الخزنة بعد',
+            'الملاحظة',
+            'تاريخ العملية',
+            'المسؤول',
+            'وقت التسجيل',
+        ];
+
+        $rows = [];
+        foreach ($transactions as $index => $tx) {
+            $rows[] = [
+                $index + 1,
+                $tx->reference_no,
+                $tx->investor?->code ?? '-',
+                $tx->investor?->name ?? '-',
+                $tx->type_label,
+                (float) $tx->amount,
+                $tx->currency,
+                (float) $tx->balance_before,
+                (float) $tx->balance_after,
+                (float) $tx->total_balance_after,
+                $tx->notes ?: '-',
+                $tx->transaction_date->format('Y-m-d'),
+                $tx->creator?->name ?? 'النظام',
+                $tx->created_at ? $tx->created_at->format('Y-m-d H:i') : '-',
+            ];
+        }
+
+        $periodSuffix = '';
+        if ($request->filled('from_date') || $request->filled('to_date')) {
+            $periodSuffix = '_' . ($request->input('from_date') ?: 'start') . '_to_' . ($request->input('to_date') ?: 'now');
+        }
+
+        return $exporter->download(
+            'سجل_المستثمرين' . $periodSuffix . '_' . date('Y-m-d'),
+            'سجل المستثمرين',
+            $headers,
+            $rows,
+            [6, 20, 14, 24, 18, 16, 10, 16, 16, 18, 32, 14, 18, 18]
+        );
     }
 
     public function store(Request $request)
@@ -90,65 +244,93 @@ class InvestorController extends Controller
 
     public function show(Request $request, Investor $investor)
     {
-        $transactionsQuery = InvestorTransaction::where('investor_id', $investor->id)
-            ->with('creator')
-            ->orderByDesc('transaction_date')
-            ->orderByDesc('id');
+        $transactionsQuery = $this->buildTransactionsQuery($request, $investor);
 
-        if ($request->filled('from_date')) {
-            $transactionsQuery->whereDate('transaction_date', '>=', $request->from_date);
-        }
+        $transactions = (clone $transactionsQuery)
+            ->paginate(25)
+            ->through(fn (InvestorTransaction $tx) => $this->serializeTransaction($tx))
+            ->withQueryString();
 
-        if ($request->filled('to_date')) {
-            $transactionsQuery->whereDate('transaction_date', '<=', $request->to_date);
-        }
+        $allTransactions = (clone $transactionsQuery)
+            ->get()
+            ->map(fn (InvestorTransaction $tx) => $this->serializeTransaction($tx));
 
-        if ($request->filled('type')) {
-            if ($request->type === 'withdrawal') {
-                $transactionsQuery->whereIn('type', ['capital_withdrawal', 'profit_withdrawal']);
-            } elseif (in_array($request->type, ['deposit', 'profit_deposit', 'capital_withdrawal', 'profit_withdrawal'], true)) {
-                $transactionsQuery->where('type', $request->type);
-            }
-        }
-
-        $transactions = $transactionsQuery->paginate(25)->through(function ($tx) {
-            return [
-                'id' => $tx->id,
-                'reference_no' => $tx->reference_no,
-                'type' => $tx->type,
-                'amount' => (float) $tx->amount,
-                'currency' => $tx->currency,
-                'balance_before' => (float) $tx->balance_before,
-                'balance_after' => (float) $tx->balance_after,
-                'total_balance_before' => (float) $tx->total_balance_before,
-                'total_balance_after' => (float) $tx->total_balance_after,
-                'notes' => $tx->notes,
-                'transaction_date' => $tx->transaction_date->toISOString(),
-                'created_at' => $tx->created_at?->toISOString(),
-                'creator' => $tx->creator ? ['name' => $tx->creator->name] : null,
-            ];
-        })->withQueryString();
-
-        $summaryBase = InvestorTransaction::where('investor_id', $investor->id);
-        $totalDeposits = (float) (clone $summaryBase)->where('type', 'deposit')->sum('amount');
-        $totalProfitDeposits = (float) (clone $summaryBase)->where('type', 'profit_deposit')->sum('amount');
-        $totalWithdrawals = (float) (clone $summaryBase)->whereIn('type', ['capital_withdrawal', 'profit_withdrawal'])->sum('amount');
+        $overallBase = InvestorTransaction::where('investor_id', $investor->id);
 
         return Inertia::render('Investors/Show', [
             'investor' => $investor,
             'transactions' => $transactions,
+            'allTransactions' => $allTransactions,
             'filters' => [
                 'from_date' => $request->input('from_date', ''),
                 'to_date' => $request->input('to_date', ''),
                 'type' => $request->input('type', ''),
             ],
-            'vaultStats' => [
-                'totalDeposits' => $totalDeposits,
-                'totalProfitDeposits' => $totalProfitDeposits,
-                'totalWithdrawals' => $totalWithdrawals,
-                'transactionsCount' => (clone $summaryBase)->count(),
-            ],
+            'periodStats' => $this->summarizeTransactions($transactionsQuery),
+            'vaultStats' => $this->summarizeTransactions($overallBase),
         ]);
+    }
+
+    /**
+     * Export single investor's filtered vault log to Excel (.xlsx).
+     */
+    public function exportInvestorExcel(Request $request, Investor $investor, SimpleXlsxExporter $exporter)
+    {
+        $query = $this->buildTransactionsQuery($request, $investor);
+        $transactions = (clone $query)->get();
+        $summary = $this->summarizeTransactions($query);
+
+        $headers = [
+            '#',
+            'رقم المرجع',
+            'نوع العملية',
+            'المبلغ',
+            'العملة',
+            'الرصيد قبل',
+            'الرصيد بعد',
+            'إجمالي الخزنة بعد',
+            'الملاحظة',
+            'تاريخ العملية',
+            'المسؤول',
+            'وقت التسجيل',
+        ];
+
+        $rows = [];
+        foreach ($transactions as $index => $tx) {
+            $rows[] = [
+                $index + 1,
+                $tx->reference_no,
+                $tx->type_label,
+                (float) $tx->amount,
+                $tx->currency,
+                (float) $tx->balance_before,
+                (float) $tx->balance_after,
+                (float) $tx->total_balance_after,
+                $tx->notes ?: '-',
+                $tx->transaction_date->format('Y-m-d'),
+                $tx->creator?->name ?? 'النظام',
+                $tx->created_at ? $tx->created_at->format('Y-m-d H:i') : '-',
+            ];
+        }
+
+        // Append period totals summary rows
+        $rows[] = [];
+        $rows[] = ['', '', 'إجمالي الإيداعات في الفترة', $summary['totalDeposits'], $investor->currency];
+        $rows[] = ['', '', 'إجمالي إيداع الأرباح في الفترة', $summary['totalProfitDeposits'], $investor->currency];
+        $rows[] = ['', '', 'إجمالي السحوبات في الفترة', $summary['totalWithdrawals'], $investor->currency];
+
+        $periodSuffix = '';
+        if ($request->filled('from_date') || $request->filled('to_date')) {
+            $periodSuffix = '_' . ($request->input('from_date') ?: 'start') . '_to_' . ($request->input('to_date') ?: 'now');
+        }
+
+        return $exporter->download(
+            "كشف_حساب_{$investor->code}_{$investor->name}" . $periodSuffix,
+            $investor->name,
+            $headers,
+            $rows,
+            [6, 20, 20, 16, 10, 16, 16, 18, 32, 14, 18, 18]
+        );
     }
 
     public function update(Request $request, Investor $investor)

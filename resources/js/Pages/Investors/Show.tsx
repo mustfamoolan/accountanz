@@ -42,6 +42,8 @@ import {
     RotateCcw,
     Calendar,
     StickyNote,
+    FileSpreadsheet,
+    Printer,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -64,6 +66,7 @@ interface Transaction {
     id: number;
     reference_no: string;
     type: 'deposit' | 'capital_withdrawal' | 'profit_deposit' | 'profit_withdrawal' | string;
+    type_label?: string;
     amount: number;
     currency: string;
     balance_before: number;
@@ -76,6 +79,13 @@ interface Transaction {
     creator?: { name: string } | null;
 }
 
+interface PeriodSummary {
+    totalDeposits: number;
+    totalProfitDeposits: number;
+    totalWithdrawals: number;
+    transactionsCount: number;
+}
+
 interface Props {
     investor: Investor;
     transactions: {
@@ -83,20 +93,24 @@ interface Props {
         links: any[];
         total: number;
     };
+    allTransactions?: Transaction[];
     filters: {
         from_date?: string;
         to_date?: string;
         type?: string;
     };
-    vaultStats: {
-        totalDeposits: number;
-        totalProfitDeposits: number;
-        totalWithdrawals: number;
-        transactionsCount: number;
-    };
+    periodStats?: PeriodSummary;
+    vaultStats: PeriodSummary;
 }
 
-export default function InvestorShow({ investor, transactions, filters, vaultStats }: Props) {
+export default function InvestorShow({
+    investor,
+    transactions,
+    allTransactions = [],
+    filters,
+    periodStats,
+    vaultStats,
+}: Props) {
     const { flash } = usePage<PageProps>().props;
     const today = new Date().toISOString().split('T')[0];
 
@@ -225,6 +239,19 @@ export default function InvestorShow({ investor, transactions, filters, vaultSta
         setToDate('');
         setTypeFilter('');
         router.get(`/investors/${investor.id}`, {}, { preserveState: true, preserveScroll: true });
+    };
+
+    const buildExportExcelUrl = () => {
+        const params = new URLSearchParams();
+        if (fromDate) params.set('from_date', fromDate);
+        if (toDate) params.set('to_date', toDate);
+        if (typeFilter) params.set('type', typeFilter);
+        const qs = params.toString();
+        return `/investors/${investor.id}/export-excel${qs ? `?${qs}` : ''}`;
+    };
+
+    const handleExportPdf = () => {
+        window.print();
     };
 
     const isCredit = (type: string) => type === 'deposit' || type === 'profit_deposit';
@@ -360,11 +387,14 @@ export default function InvestorShow({ investor, transactions, filters, vaultSta
     const availableForWithdraw =
         withdrawForm.data.withdraw_from === 'profit' ? profitBalance : capitalBalance;
 
+    const printRows = allTransactions.length > 0 ? allTransactions : transactions.data;
+    const activePeriodStats = periodStats ?? vaultStats;
+
     return (
         <AuthenticatedLayout header={`خزنة المستثمر: ${investor.name}`} activeNav="investors">
             <Head title={`خزنة المستثمر: ${investor.name}`} />
 
-            <div className="space-y-6" dir="rtl">
+            <div className="space-y-6 print:hidden" dir="rtl">
                 {/* 1. Header */}
                 <PageHeader
                     title={investor.name}
@@ -502,81 +532,109 @@ export default function InvestorShow({ investor, transactions, filters, vaultSta
                     />
                 </StatGrid>
 
-                {/* 3. Filter Bar for Tracking Log */}
+                {/* 3. Filter Bar & Export Actions */}
                 <div className="bg-card p-3.5 rounded-xl border border-border shadow-xs space-y-3">
-                    <div className="flex flex-wrap items-end gap-3">
-                        <div className="space-y-1 min-w-[160px]">
-                            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
-                                <Filter className="h-3 w-3" />
-                                <span>نوع العملية</span>
-                            </Label>
-                            <select
-                                className="w-full h-9 text-xs rounded-md border border-input bg-background px-2.5"
-                                value={typeFilter}
-                                onChange={(e) => {
-                                    setTypeFilter(e.target.value);
-                                    applyFilters(e.target.value);
-                                }}
-                            >
-                                <option value="">كل العمليات</option>
-                                <option value="deposit">إيداع</option>
-                                <option value="withdrawal">سحب (الكل)</option>
-                                <option value="profit_deposit">إيداع ربح</option>
-                            </select>
-                        </div>
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div className="flex flex-wrap items-end gap-3">
+                            <div className="space-y-1 min-w-[160px]">
+                                <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                    <Filter className="h-3 w-3" />
+                                    <span>نوع العملية</span>
+                                </Label>
+                                <select
+                                    className="w-full h-9 text-xs rounded-md border border-input bg-background px-2.5"
+                                    value={typeFilter}
+                                    onChange={(e) => {
+                                        setTypeFilter(e.target.value);
+                                        applyFilters(e.target.value);
+                                    }}
+                                >
+                                    <option value="">كل العمليات</option>
+                                    <option value="deposit">إيداع</option>
+                                    <option value="withdrawal">سحب (الكل)</option>
+                                    <option value="profit_deposit">إيداع ربح</option>
+                                </select>
+                            </div>
 
-                        <div className="space-y-1">
-                            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
-                                <Calendar className="h-3 w-3" />
-                                <span>من تاريخ</span>
-                            </Label>
-                            <Input
-                                type="date"
-                                value={fromDate}
-                                onChange={(e) => setFromDate(e.target.value)}
-                                className="h-9 text-xs font-mono"
-                                dir="ltr"
-                            />
-                        </div>
+                            <div className="space-y-1">
+                                <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                    <Calendar className="h-3 w-3" />
+                                    <span>من تاريخ</span>
+                                </Label>
+                                <Input
+                                    type="date"
+                                    value={fromDate}
+                                    onChange={(e) => setFromDate(e.target.value)}
+                                    className="h-9 text-xs font-mono"
+                                    dir="ltr"
+                                />
+                            </div>
 
-                        <div className="space-y-1">
-                            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
-                                <Calendar className="h-3 w-3" />
-                                <span>إلى تاريخ</span>
-                            </Label>
-                            <Input
-                                type="date"
-                                value={toDate}
-                                onChange={(e) => setToDate(e.target.value)}
-                                className="h-9 text-xs font-mono"
-                                dir="ltr"
-                            />
-                        </div>
+                            <div className="space-y-1">
+                                <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                    <Calendar className="h-3 w-3" />
+                                    <span>إلى تاريخ</span>
+                                </Label>
+                                <Input
+                                    type="date"
+                                    value={toDate}
+                                    onChange={(e) => setToDate(e.target.value)}
+                                    className="h-9 text-xs font-mono"
+                                    dir="ltr"
+                                />
+                            </div>
 
-                        <div className="flex items-center gap-2">
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => applyFilters()}
-                                className="h-9 text-xs gap-1"
-                            >
-                                <Filter className="h-3.5 w-3.5" />
-                                <span>تصفية</span>
-                            </Button>
-
-                            {(fromDate || toDate || typeFilter) && (
+                            <div className="flex items-center gap-2">
                                 <Button
                                     type="button"
                                     size="sm"
-                                    variant="ghost"
-                                    onClick={resetFilters}
+                                    variant="secondary"
+                                    onClick={() => applyFilters()}
                                     className="h-9 text-xs gap-1"
                                 >
-                                    <RotateCcw className="h-3.5 w-3.5" />
-                                    <span>إعادة تعيين</span>
+                                    <Filter className="h-3.5 w-3.5" />
+                                    <span>تصفية</span>
                                 </Button>
-                            )}
+
+                                {(fromDate || toDate || typeFilter) && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={resetFilters}
+                                        className="h-9 text-xs gap-1"
+                                    >
+                                        <RotateCcw className="h-3.5 w-3.5" />
+                                        <span>إعادة تعيين</span>
+                                    </Button>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Export Excel & PDF buttons (respecting active filters) */}
+                        <div className="flex items-center gap-2">
+                            <a href={buildExportExcelUrl()}>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-9 text-xs gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300"
+                                >
+                                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                                    <span>تصدير Excel</span>
+                                </Button>
+                            </a>
+
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={handleExportPdf}
+                                className="h-9 text-xs gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300"
+                            >
+                                <Printer className="h-3.5 w-3.5" />
+                                <span>تصدير PDF / طباعة</span>
+                            </Button>
                         </div>
                     </div>
                 </div>
@@ -591,8 +649,134 @@ export default function InvestorShow({ investor, transactions, filters, vaultSta
                     total={transactions.total}
                     links={transactions.links}
                     renderMobileCard={renderMobileCard}
-                    emptyMessage="لا توجد عمليات مسجلة في خزنة هذا المستثمر بعد."
+                    emptyMessage="لا توجد عمليات مسجلة في خزنة هذا المستثمر ضمن هذه الفترة."
                 />
+            </div>
+
+            {/* ===================================================================== */}
+            {/* Official Printable / PDF Statement for Investor Vault                 */}
+            {/* ===================================================================== */}
+            <div className="hidden print:block text-black bg-white w-full text-xs" dir="rtl">
+                <div className="border-b-2 border-slate-900 pb-3 mb-4">
+                    <div className="flex justify-between items-start">
+                        <div className="text-right">
+                            <h1 className="text-xl font-black text-slate-900">كشف حساب خزنة المستثمر الخاصة</h1>
+                            <p className="text-xs font-semibold text-slate-700 mt-0.5">
+                                المستثمر: {investor.name} ({investor.code})
+                                {investor.phone ? ` | الهاتف: ${investor.phone}` : ''}
+                            </p>
+                            {investor.notes && (
+                                <p className="text-[11px] text-slate-600 mt-0.5">ملاحظة: {investor.notes}</p>
+                            )}
+                        </div>
+                        <div className="text-center bg-slate-100 border border-slate-700 px-4 py-2 rounded">
+                            <div className="font-bold text-slate-900">الفترة المحددة</div>
+                            <div className="font-mono text-[11px] text-slate-700 mt-0.5">
+                                {filters?.from_date || filters?.to_date
+                                    ? `من ${filters.from_date || 'البداية'} إلى ${filters.to_date || 'الآن'}`
+                                    : 'كافة السجلات'}
+                            </div>
+                        </div>
+                        <div className="text-left font-mono text-[11px] text-slate-600">
+                            <div>تاريخ الطباعة: {new Date().toLocaleDateString('ar-IQ')}</div>
+                            <div>العملة: {investor.currency}</div>
+                        </div>
+                    </div>
+
+                    <table className="w-full mt-3 border-collapse border border-slate-700 text-xs">
+                        <tbody>
+                            <tr>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">رصيد رأس المال الحالي:</td>
+                                <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
+                                    {capitalBalance.toLocaleString()} {investor.currency}
+                                </td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">رصيد الأرباح الحالي:</td>
+                                <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
+                                    {profitBalance.toLocaleString()} {investor.currency}
+                                </td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-slate-200">إجمالي الخزنة الخاصة:</td>
+                                <td className="border border-slate-700 p-1.5 font-mono font-black" dir="ltr">
+                                    {totalVaultBalance.toLocaleString()} {investor.currency}
+                                </td>
+                            </tr>
+                            <tr>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-emerald-50">إيداعات الفترة:</td>
+                                <td className="border border-slate-700 p-1.5 font-mono font-bold text-emerald-900" dir="ltr">
+                                    {activePeriodStats.totalDeposits.toLocaleString()} {investor.currency}
+                                </td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-teal-50">أرباح الفترة المودعة:</td>
+                                <td className="border border-slate-700 p-1.5 font-mono font-bold text-teal-900" dir="ltr">
+                                    {activePeriodStats.totalProfitDeposits.toLocaleString()} {investor.currency}
+                                </td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-rose-50">مسحوبات الفترة:</td>
+                                <td className="border border-slate-700 p-1.5 font-mono font-bold text-rose-900" dir="ltr">
+                                    {activePeriodStats.totalWithdrawals.toLocaleString()} {investor.currency}
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <table className="w-full border-collapse border border-slate-700 text-[10px] text-right">
+                    <thead>
+                        <tr className="bg-slate-200 border border-slate-700 font-bold text-slate-900 text-center">
+                            <th className="border border-slate-700 p-1.5 w-8">#</th>
+                            <th className="border border-slate-700 p-1.5">رقم المرجع</th>
+                            <th className="border border-slate-700 p-1.5">نوع العملية</th>
+                            <th className="border border-slate-700 p-1.5">المبلغ</th>
+                            <th className="border border-slate-700 p-1.5">الرصيد قبل</th>
+                            <th className="border border-slate-700 p-1.5">الرصيد بعد</th>
+                            <th className="border border-slate-700 p-1.5">إجمالي الخزنة بعد</th>
+                            <th className="border border-slate-700 p-1.5">الملاحظة</th>
+                            <th className="border border-slate-700 p-1.5">تاريخ العملية</th>
+                            <th className="border border-slate-700 p-1.5">المسؤول</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {printRows.map((tx, idx) => {
+                            const credit = isCredit(tx.type);
+                            return (
+                                <tr key={tx.id} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                                    <td className="border border-slate-700 p-1 text-center font-mono">{idx + 1}</td>
+                                    <td className="border border-slate-700 p-1 font-mono">{tx.reference_no}</td>
+                                    <td className="border border-slate-700 p-1 text-center font-semibold">
+                                        {tx.type_label || tx.type}
+                                    </td>
+                                    <td
+                                        className={`border border-slate-700 p-1 font-mono font-bold text-left ${
+                                            credit ? 'text-emerald-800' : 'text-rose-800'
+                                        }`}
+                                        dir="ltr"
+                                    >
+                                        {credit ? '+' : '-'}
+                                        {Number(tx.amount).toLocaleString()} {tx.currency}
+                                    </td>
+                                    <td className="border border-slate-700 p-1 font-mono text-left" dir="ltr">
+                                        {Number(tx.balance_before).toLocaleString()}
+                                    </td>
+                                    <td className="border border-slate-700 p-1 font-mono text-left font-bold" dir="ltr">
+                                        {Number(tx.balance_after).toLocaleString()}
+                                    </td>
+                                    <td className="border border-slate-700 p-1 font-mono text-left font-bold" dir="ltr">
+                                        {Number(tx.total_balance_after).toLocaleString()}
+                                    </td>
+                                    <td className="border border-slate-700 p-1">{tx.notes || '—'}</td>
+                                    <td className="border border-slate-700 p-1 font-mono text-center" dir="ltr">
+                                        {new Date(tx.transaction_date).toLocaleDateString('ar-IQ')}
+                                    </td>
+                                    <td className="border border-slate-700 p-1 text-center">{tx.creator?.name || 'النظام'}</td>
+                                </tr>
+                            );
+                        })}
+                        {printRows.length === 0 && (
+                            <tr>
+                                <td colSpan={10} className="border border-slate-700 p-3 text-center text-slate-500">
+                                    لا توجد حركات مسجلة ضمن الفترة المحددة.
+                                </td>
+                            </tr>
+                        )}
+                    </tbody>
+                </table>
             </div>
 
             {/* Modal 1: Manual Deposit (إيداع) */}

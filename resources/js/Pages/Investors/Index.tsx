@@ -36,6 +36,10 @@ import {
     RotateCcw,
     Trash2,
     Vault,
+    Calendar,
+    Filter,
+    FileSpreadsheet,
+    Printer,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -54,10 +58,36 @@ interface Investor {
     transactions_count?: number;
 }
 
+interface LogTransaction {
+    id: number;
+    reference_no: string;
+    type: string;
+    type_label?: string;
+    amount: number;
+    currency: string;
+    balance_before: number;
+    balance_after: number;
+    total_balance_after: number;
+    notes?: string | null;
+    transaction_date: string;
+    creator?: { name: string } | null;
+    investor?: { id: number; name: string; code: string } | null;
+}
+
 interface Props {
     investors: Investor[];
+    allLogTransactions?: LogTransaction[];
+    periodStats?: {
+        totalDeposits: number;
+        totalProfitDeposits: number;
+        totalWithdrawals: number;
+        transactionsCount: number;
+    };
     filters?: {
         search?: string;
+        from_date?: string;
+        to_date?: string;
+        type?: string;
     };
     stats: {
         totalCapital: number;
@@ -70,12 +100,22 @@ interface Props {
     };
 }
 
-export default function InvestorsIndex({ investors, filters, stats }: Props) {
+export default function InvestorsIndex({
+    investors,
+    allLogTransactions = [],
+    periodStats,
+    filters,
+    stats,
+}: Props) {
     const { flash } = usePage<PageProps>().props;
     const [createOpen, setCreateOpen] = useState(false);
     const [editOpen, setEditOpen] = useState(false);
     const [selectedInvestor, setSelectedInvestor] = useState<Investor | null>(null);
+
     const [search, setSearch] = useState(filters?.search || '');
+    const [fromDate, setFromDate] = useState(filters?.from_date || '');
+    const [toDate, setToDate] = useState(filters?.to_date || '');
+    const [typeFilter, setTypeFilter] = useState(filters?.type || '');
 
     useEffect(() => {
         if (flash?.success) toast.success(flash.success);
@@ -137,19 +177,43 @@ export default function InvestorsIndex({ investors, filters, stats }: Props) {
         }
     };
 
-    const handleSearch: FormEventHandler = (e) => {
-        e.preventDefault();
+    const applyFilters = (nextType = typeFilter) => {
         router.get(
             '/investors',
-            { search: search.trim() || undefined },
+            {
+                search: search.trim() || undefined,
+                from_date: fromDate || undefined,
+                to_date: toDate || undefined,
+                type: nextType || undefined,
+            },
             { preserveState: true, preserveScroll: true }
         );
     };
 
-    const resetSearch = () => {
+    const handleFilterSubmit: FormEventHandler = (e) => {
+        e.preventDefault();
+        applyFilters();
+    };
+
+    const resetFilters = () => {
         setSearch('');
+        setFromDate('');
+        setToDate('');
+        setTypeFilter('');
         router.get('/investors', {}, { preserveState: true, preserveScroll: true });
     };
+
+    const buildExportExcelUrl = () => {
+        const params = new URLSearchParams();
+        if (search.trim()) params.set('search', search.trim());
+        if (fromDate) params.set('from_date', fromDate);
+        if (toDate) params.set('to_date', toDate);
+        if (typeFilter) params.set('type', typeFilter);
+        const qs = params.toString();
+        return `/investors/export-excel${qs ? `?${qs}` : ''}`;
+    };
+
+    const isCredit = (type: string) => type === 'deposit' || type === 'profit_deposit';
 
     const columns: Column<Investor>[] = [
         {
@@ -349,11 +413,15 @@ export default function InvestorsIndex({ investors, filters, stats }: Props) {
         );
     };
 
+    const hasActiveFilters = Boolean(
+        filters?.search || filters?.from_date || filters?.to_date || filters?.type
+    );
+
     return (
         <AuthenticatedLayout header="المستثمرون وخزائنهم الخاصة" activeNav="investors">
             <Head title="المستثمرون وخزائنهم الخاصة" />
 
-            <div className="space-y-6" dir="rtl">
+            <div className="space-y-6 print:hidden" dir="rtl">
                 <PageHeader
                     title="المستثمرون والخزائن الخاصة"
                     description="نظام مستقل للمستثمرين — كل مستثمر يمتلك خزنته الخاصة المنفصلة تماماً عن الخزنة الرئيسية"
@@ -364,10 +432,33 @@ export default function InvestorsIndex({ investors, filters, stats }: Props) {
                         </Badge>
                     }
                     actions={
-                        <Button onClick={() => setCreateOpen(true)} className="gap-1.5 h-9 text-xs">
-                            <PlusCircle className="h-4 w-4" />
-                            <span>إضافة مستثمر جديد</span>
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <a href={buildExportExcelUrl()}>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="gap-1.5 h-9 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300"
+                                >
+                                    <FileSpreadsheet className="h-4 w-4" />
+                                    <span>تصدير Excel للسجل</span>
+                                </Button>
+                            </a>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => window.print()}
+                                className="gap-1.5 h-9 text-xs border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300"
+                            >
+                                <Printer className="h-4 w-4" />
+                                <span>تصدير PDF / طباعة</span>
+                            </Button>
+                            <Button onClick={() => setCreateOpen(true)} className="gap-1.5 h-9 text-xs">
+                                <PlusCircle className="h-4 w-4" />
+                                <span>إضافة مستثمر جديد</span>
+                            </Button>
+                        </div>
                     }
                 />
 
@@ -405,26 +496,108 @@ export default function InvestorsIndex({ investors, filters, stats }: Props) {
                     />
                 </StatGrid>
 
-                {/* Search bar */}
-                <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2 bg-card p-3 rounded-xl border border-border shadow-xs">
-                    <div className="relative flex-1 min-w-[220px]">
-                        <Search className="h-4 w-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2" />
-                        <Input
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            placeholder="بحث بالاسم، الكود، أو رقم الهاتف..."
-                            className="pr-9 h-9 text-xs"
-                        />
+                {/* Search & Period Filter Bar (applies to Excel/PDF export too) */}
+                <form
+                    onSubmit={handleFilterSubmit}
+                    className="bg-card p-3.5 rounded-xl border border-border shadow-xs space-y-3"
+                >
+                    <div className="flex flex-wrap items-end gap-3">
+                        <div className="flex-1 min-w-[200px] space-y-1">
+                            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                <Search className="h-3 w-3" />
+                                <span>بحث عن مستثمر</span>
+                            </Label>
+                            <Input
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                placeholder="الاسم، الكود، أو رقم الهاتف..."
+                                className="h-9 text-xs"
+                            />
+                        </div>
+
+                        <div className="space-y-1 min-w-[140px]">
+                            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                <Filter className="h-3 w-3" />
+                                <span>نوع الحركة (للتصدير)</span>
+                            </Label>
+                            <select
+                                className="w-full h-9 text-xs rounded-md border border-input bg-background px-2.5"
+                                value={typeFilter}
+                                onChange={(e) => {
+                                    setTypeFilter(e.target.value);
+                                    applyFilters(e.target.value);
+                                }}
+                            >
+                                <option value="">كل الحركات</option>
+                                <option value="deposit">إيداع</option>
+                                <option value="withdrawal">سحب (الكل)</option>
+                                <option value="profit_deposit">إيداع ربح</option>
+                            </select>
+                        </div>
+
+                        <div className="space-y-1">
+                            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                <Calendar className="h-3 w-3" />
+                                <span>من تاريخ</span>
+                            </Label>
+                            <Input
+                                type="date"
+                                value={fromDate}
+                                onChange={(e) => setFromDate(e.target.value)}
+                                className="h-9 text-xs font-mono"
+                                dir="ltr"
+                            />
+                        </div>
+
+                        <div className="space-y-1">
+                            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                <Calendar className="h-3 w-3" />
+                                <span>إلى تاريخ</span>
+                            </Label>
+                            <Input
+                                type="date"
+                                value={toDate}
+                                onChange={(e) => setToDate(e.target.value)}
+                                className="h-9 text-xs font-mono"
+                                dir="ltr"
+                            />
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <Button type="submit" size="sm" variant="secondary" className="h-9 text-xs gap-1">
+                                <Filter className="h-3.5 w-3.5" />
+                                <span>تطبيق الفلتر</span>
+                            </Button>
+                            {hasActiveFilters && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={resetFilters}
+                                    className="h-9 text-xs gap-1"
+                                >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    <span>إعادة تعيين</span>
+                                </Button>
+                            )}
+                        </div>
                     </div>
-                    <Button type="submit" size="sm" variant="secondary" className="h-9 text-xs gap-1">
-                        <Search className="h-3.5 w-3.5" />
-                        <span>بحث</span>
-                    </Button>
-                    {filters?.search && (
-                        <Button type="button" size="sm" variant="ghost" onClick={resetSearch} className="h-9 text-xs gap-1">
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            <span>إعادة تعيين</span>
-                        </Button>
+
+                    {periodStats && (
+                        <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-border/60 text-[11px] text-muted-foreground">
+                            <span>
+                                حركات السجل ضمن الفلتر: <strong className="font-mono text-foreground">{periodStats.transactionsCount}</strong>
+                            </span>
+                            <span>
+                                إجمالي الإيداعات: <strong className="font-mono text-emerald-600">{periodStats.totalDeposits.toLocaleString()}</strong>
+                            </span>
+                            <span>
+                                إجمالي الأرباح المودعة: <strong className="font-mono text-teal-600">{periodStats.totalProfitDeposits.toLocaleString()}</strong>
+                            </span>
+                            <span>
+                                إجمالي السحوبات: <strong className="font-mono text-rose-600">{periodStats.totalWithdrawals.toLocaleString()}</strong>
+                            </span>
+                        </div>
                     )}
                 </form>
 
@@ -438,6 +611,121 @@ export default function InvestorsIndex({ investors, filters, stats }: Props) {
                     renderMobileCard={renderMobileCard}
                     emptyMessage="لا يوجد مستثمرون مسجلون حالياً. اضغط على 'إضافة مستثمر جديد' للبدء."
                 />
+            </div>
+
+            {/* ===================================================================== */}
+            {/* Official Printable / PDF Report for All Investors & Filtered Log      */}
+            {/* ===================================================================== */}
+            <div className="hidden print:block text-black bg-white w-full text-xs" dir="rtl">
+                <div className="border-b-2 border-slate-900 pb-3 mb-4">
+                    <div className="flex justify-between items-start">
+                        <div className="text-right">
+                            <h1 className="text-xl font-black text-slate-900">التقرير الشامل لسجل المستثمرين</h1>
+                            <p className="text-xs font-semibold text-slate-700 mt-0.5">
+                                أرصدة المستثمرين وسجل الحركات المالية المنفصلة
+                            </p>
+                        </div>
+                        <div className="text-center bg-slate-100 border border-slate-700 px-4 py-2 rounded">
+                            <div className="font-bold text-slate-900">الفترة التاريخية</div>
+                            <div className="font-mono text-[11px] text-slate-700 mt-0.5">
+                                {filters?.from_date || filters?.to_date
+                                    ? `من ${filters.from_date || 'البداية'} إلى ${filters.to_date || 'الآن'}`
+                                    : 'كافة السجلات'}
+                            </div>
+                        </div>
+                        <div className="text-left font-mono text-[11px] text-slate-600">
+                            <div>تاريخ الطباعة: {new Date().toLocaleDateString('ar-IQ')}</div>
+                            <div>عدد الحركات: {allLogTransactions.length}</div>
+                        </div>
+                    </div>
+
+                    {periodStats && (
+                        <table className="w-full mt-3 border-collapse border border-slate-700 text-xs">
+                            <tbody>
+                                <tr>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">إجمالي رؤوس الأموال:</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
+                                        {stats.totalCapital.toLocaleString()}
+                                    </td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">إجمالي الأرباح المتوفرة:</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
+                                        {stats.totalProfits.toLocaleString()}
+                                    </td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-emerald-50">إيداعات الفترة:</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
+                                        {periodStats.totalDeposits.toLocaleString()}
+                                    </td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-rose-50">سحوبات الفترة:</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
+                                        {periodStats.totalWithdrawals.toLocaleString()}
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    )}
+                </div>
+
+                <h2 className="text-sm font-black mb-2">سجل حركات المستثمرين ({allLogTransactions.length})</h2>
+                <table className="w-full border-collapse border border-slate-700 text-[10px] text-right">
+                    <thead>
+                        <tr className="bg-slate-200 border border-slate-700 font-bold text-slate-900 text-center">
+                            <th className="border border-slate-700 p-1.5 w-8">#</th>
+                            <th className="border border-slate-700 p-1.5">رقم المرجع</th>
+                            <th className="border border-slate-700 p-1.5">المستثمر</th>
+                            <th className="border border-slate-700 p-1.5">نوع العملية</th>
+                            <th className="border border-slate-700 p-1.5">المبلغ</th>
+                            <th className="border border-slate-700 p-1.5">الرصيد بعد</th>
+                            <th className="border border-slate-700 p-1.5">إجمالي الخزنة بعد</th>
+                            <th className="border border-slate-700 p-1.5">الملاحظة</th>
+                            <th className="border border-slate-700 p-1.5">التاريخ</th>
+                            <th className="border border-slate-700 p-1.5">المسؤول</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {allLogTransactions.map((tx, idx) => {
+                            const credit = isCredit(tx.type);
+                            return (
+                                <tr key={tx.id} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                                    <td className="border border-slate-700 p-1 text-center font-mono">{idx + 1}</td>
+                                    <td className="border border-slate-700 p-1 font-mono">{tx.reference_no}</td>
+                                    <td className="border border-slate-700 p-1 font-semibold">
+                                        {tx.investor ? `${tx.investor.name} (${tx.investor.code})` : '—'}
+                                    </td>
+                                    <td className="border border-slate-700 p-1 text-center">
+                                        {tx.type_label || tx.type}
+                                    </td>
+                                    <td
+                                        className={`border border-slate-700 p-1 font-mono font-bold text-left ${
+                                            credit ? 'text-emerald-800' : 'text-rose-800'
+                                        }`}
+                                        dir="ltr"
+                                    >
+                                        {credit ? '+' : '-'}
+                                        {Number(tx.amount).toLocaleString()} {tx.currency}
+                                    </td>
+                                    <td className="border border-slate-700 p-1 font-mono text-left" dir="ltr">
+                                        {Number(tx.balance_after).toLocaleString()}
+                                    </td>
+                                    <td className="border border-slate-700 p-1 font-mono text-left font-bold" dir="ltr">
+                                        {Number(tx.total_balance_after).toLocaleString()}
+                                    </td>
+                                    <td className="border border-slate-700 p-1">{tx.notes || '—'}</td>
+                                    <td className="border border-slate-700 p-1 font-mono text-center" dir="ltr">
+                                        {new Date(tx.transaction_date).toLocaleDateString('ar-IQ')}
+                                    </td>
+                                    <td className="border border-slate-700 p-1 text-center">{tx.creator?.name || 'النظام'}</td>
+                                </tr>
+                            );
+                        })}
+                        {allLogTransactions.length === 0 && (
+                            <tr>
+                                <td colSpan={10} className="border border-slate-700 p-3 text-center text-slate-500">
+                                    لا توجد حركات مسجلة ضمن الفترة المحددة.
+                                </td>
+                            </tr>
+                        )}
+                    </tbody>
+                </table>
             </div>
 
             {/* Modal: Add Investor */}

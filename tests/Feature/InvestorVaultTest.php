@@ -217,4 +217,81 @@ class InvestorVaultTest extends TestCase
             ->assertRedirect('/investors');
         $this->assertDatabaseMissing('investors', ['id' => $investor->id]);
     }
+
+    public function test_can_export_filtered_investor_logs_to_xlsx_and_pdf_data(): void
+    {
+        $investorA = Investor::create([
+            'name' => 'مستثمر أ',
+            'code' => 'INV-010',
+            'currency' => 'IQD',
+            'status' => 'active',
+        ]);
+
+        $investorB = Investor::create([
+            'name' => 'مستثمر ب',
+            'code' => 'INV-011',
+            'currency' => 'IQD',
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($this->admin)->post("/investors/{$investorA->id}/deposit", [
+            'amount' => 100000,
+            'transaction_date' => '2026-11-01',
+            'notes' => 'حركة قديمة خارج الفترة',
+        ]);
+
+        $this->actingAs($this->admin)->post("/investors/{$investorA->id}/deposit", [
+            'amount' => 250000,
+            'transaction_date' => '2026-11-15',
+            'notes' => 'حركة داخل الفترة',
+        ]);
+
+        $this->actingAs($this->admin)->post("/investors/{$investorB->id}/deposit-profit", [
+            'amount' => 75000,
+            'transaction_date' => '2026-11-18',
+            'notes' => 'ربح داخل الفترة',
+        ]);
+
+        // 1. Verify single investor PDF/print payload respects date filter
+        $this->actingAs($this->admin)
+            ->get("/investors/{$investorA->id}?from_date=2026-11-10&to_date=2026-11-20")
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Investors/Show')
+                ->has('allTransactions', 1)
+                ->where('allTransactions.0.notes', 'حركة داخل الفترة')
+                ->where('periodStats.totalDeposits', 250000)
+            );
+
+        // 2. Verify single investor Excel (.xlsx) download respects date filter
+        $singleExcelResponse = $this->actingAs($this->admin)
+            ->get("/investors/{$investorA->id}/export-excel?from_date=2026-11-10&to_date=2026-11-20");
+
+        $singleExcelResponse->assertStatus(200);
+        $file = $singleExcelResponse->getFile();
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($file->getPathname()) === true);
+        $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+
+        $this->assertIsString($sheetXml);
+        $this->assertStringContainsString('حركة داخل الفترة', $sheetXml);
+        $this->assertStringNotContainsString('حركة قديمة خارج الفترة', $sheetXml);
+
+        // 3. Verify all-investors Excel (.xlsx) download respects date filter
+        $allExcelResponse = $this->actingAs($this->admin)
+            ->get('/investors/export-excel?from_date=2026-11-10&to_date=2026-11-20');
+
+        $allExcelResponse->assertStatus(200);
+        $allFile = $allExcelResponse->getFile();
+        $allZip = new \ZipArchive();
+        $this->assertTrue($allZip->open($allFile->getPathname()) === true);
+        $allSheetXml = $allZip->getFromName('xl/worksheets/sheet1.xml');
+        $allZip->close();
+
+        $this->assertIsString($allSheetXml);
+        $this->assertStringContainsString('حركة داخل الفترة', $allSheetXml);
+        $this->assertStringContainsString('ربح داخل الفترة', $allSheetXml);
+        $this->assertStringNotContainsString('حركة قديمة خارج الفترة', $allSheetXml);
+    }
 }
