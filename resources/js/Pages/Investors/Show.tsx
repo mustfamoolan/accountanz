@@ -1,6 +1,7 @@
-import { useState, FormEventHandler } from 'react';
-import { Head, useForm, Link } from '@inertiajs/react';
+import { useState, useEffect, FormEventHandler } from 'react';
+import { Head, useForm, Link, router, usePage } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import { PageProps } from '@/types';
 import {
     PageHeader,
     StatCard,
@@ -10,11 +11,12 @@ import {
     TransactionBadge,
     MoneyDisplay,
 } from '@/components/common';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
 import {
     Dialog,
     DialogContent,
@@ -30,86 +32,48 @@ import {
     TrendingUp,
     Wallet,
     ArrowUpRight,
+    ArrowDownLeft,
     FileText,
     Phone,
     PlusCircle,
     MinusCircle,
-    AlertCircle,
-    Receipt,
-    ShoppingCart,
-    ExternalLink,
+    Edit3,
+    Filter,
+    RotateCcw,
+    Calendar,
+    StickyNote,
 } from 'lucide-react';
+import { toast } from 'sonner';
 
 interface Investor {
     id: number;
     code: string;
     name: string;
-    phone?: string;
-    currency: string;
+    phone?: string | null;
+    currency: 'IQD' | 'USD' | string;
     capital_balance: number | string;
     profit_balance: number | string;
     total_withdrawn_capital: number | string;
     total_withdrawn_profits: number | string;
-    profit_rate: number | string;
-    status: string;
-    notes?: string;
+    status: 'active' | 'inactive' | string;
+    notes?: string | null;
     created_at?: string;
-}
-
-interface Fund {
-    id: number;
-    name: string;
-    balance: number | string;
-}
-
-interface Bank {
-    id: number;
-    name: string;
-    balance: number | string;
 }
 
 interface Transaction {
     id: number;
     reference_no: string;
-    type: string;
-    amount: number | string;
+    type: 'deposit' | 'capital_withdrawal' | 'profit_deposit' | 'profit_withdrawal' | string;
+    amount: number;
     currency: string;
-    balance_before: number | string;
-    balance_after: number | string;
-    description: string;
+    balance_before: number;
+    balance_after: number;
+    total_balance_before: number;
+    total_balance_after: number;
+    notes?: string | null;
     transaction_date: string;
-    creator?: { name: string };
-}
-
-interface InvoicePurchaseItem {
-    id: number;
-    invoice_sale_id: number;
-    investor_id: number;
-    amount_usd: number | string;
-    exchange_rate: number | string;
-    amount_iqd: number | string;
-    customs_percentage: number | string;
-    customs_amount_usd: number | string;
-    amount_after_customs_usd: number | string;
-    customs_exchange_rate: number | string;
-    customs_amount_iqd: number | string;
-    amount_after_customs_iqd: number | string;
-    notes?: string;
-    created_at: string;
-    sale?: {
-        id: number;
-        invoice_id: number;
-        sale_number: string;
-        sale_date: string;
-        invoice?: {
-            id: number;
-            invoice_number: string;
-            date: string;
-            total_amount_usd: number | string;
-            exchange_rate: number | string;
-            status: string;
-        };
-    };
+    created_at?: string | null;
+    creator?: { name: string } | null;
 }
 
 interface Props {
@@ -119,93 +83,152 @@ interface Props {
         links: any[];
         total: number;
     };
-    invoicePurchases?: InvoicePurchaseItem[];
-    funds: Fund[];
-    banks: Bank[];
+    filters: {
+        from_date?: string;
+        to_date?: string;
+        type?: string;
+    };
+    vaultStats: {
+        totalDeposits: number;
+        totalProfitDeposits: number;
+        totalWithdrawals: number;
+        transactionsCount: number;
+    };
 }
 
-export default function InvestorShow({ investor, transactions, invoicePurchases = [], funds, banks }: Props) {
-    // 4 Modals
-    const [depositCapitalOpen, setDepositCapitalOpen] = useState(false);
-    const [withdrawCapitalOpen, setWithdrawCapitalOpen] = useState(false);
-    const [distributeProfitOpen, setDistributeProfitOpen] = useState(false);
-    const [withdrawProfitOpen, setWithdrawProfitOpen] = useState(false);
+export default function InvestorShow({ investor, transactions, filters, vaultStats }: Props) {
+    const { flash } = usePage<PageProps>().props;
+    const today = new Date().toISOString().split('T')[0];
 
-    // Form: Deposit Capital
-    const depositCapForm = useForm({
+    const [depositOpen, setDepositOpen] = useState(false);
+    const [withdrawOpen, setWithdrawOpen] = useState(false);
+    const [depositProfitOpen, setDepositProfitOpen] = useState(false);
+    const [editOpen, setEditOpen] = useState(false);
+
+    // Filter state
+    const [fromDate, setFromDate] = useState(filters?.from_date || '');
+    const [toDate, setToDate] = useState(filters?.to_date || '');
+    const [typeFilter, setTypeFilter] = useState(filters?.type || '');
+
+    useEffect(() => {
+        if (flash?.success) toast.success(flash.success);
+        if (flash?.error) toast.error(flash.error);
+    }, [flash?.success, flash?.error]);
+
+    const capitalBalance = Number(investor.capital_balance || 0);
+    const profitBalance = Number(investor.profit_balance || 0);
+    const totalVaultBalance = capitalBalance + profitBalance;
+    const totalWithdrawn =
+        Number(investor.total_withdrawn_capital || 0) + Number(investor.total_withdrawn_profits || 0);
+
+    // 1. Deposit form
+    const depositForm = useForm({
         amount: '',
-        destination_type: 'fund',
-        destination_id: funds[0]?.id || 1,
-        description: 'إيداع رأس مال إضافي في الخزينة',
+        transaction_date: today,
+        notes: '',
     });
 
-    // Form: Withdraw Capital
-    const withdrawCapForm = useForm({
+    // 2. Withdraw form
+    const defaultWithdrawSource: 'capital' | 'profit' =
+        profitBalance > 0 && capitalBalance <= 0 ? 'profit' : 'capital';
+
+    const withdrawForm = useForm({
         amount: '',
-        source_type: 'fund',
-        source_id: funds[0]?.id || 1,
-        description: 'سحب واسترداد من رأس المال',
+        withdraw_from: defaultWithdrawSource as 'capital' | 'profit',
+        transaction_date: today,
+        notes: '',
     });
 
-    // Form: Distribute Profit
-    const distProfitForm = useForm({
+    // 3. Deposit Profit form
+    const depositProfitForm = useForm({
         amount: '',
-        description: 'إثبات وتوزيع أرباح عن الفترة',
+        transaction_date: today,
+        notes: '',
     });
 
-    // Form: Withdraw Profit
-    const withdrawProfitForm = useForm({
-        amount: '',
-        source_type: 'fund',
-        source_id: funds[0]?.id || 1,
-        description: 'صرف أرباح نقدية للمستثمر',
+    // Edit Investor form
+    const editForm = useForm({
+        name: investor.name,
+        phone: investor.phone || '',
+        status: (investor.status as 'active' | 'inactive') || 'active',
+        notes: investor.notes || '',
     });
 
-    const handleDepositCapital: FormEventHandler = (e) => {
+    const openWithdrawModal = () => {
+        const preferred: 'capital' | 'profit' =
+            capitalBalance > 0 ? 'capital' : profitBalance > 0 ? 'profit' : 'capital';
+        withdrawForm.setData({
+            amount: '',
+            withdraw_from: preferred,
+            transaction_date: today,
+            notes: '',
+        });
+        setWithdrawOpen(true);
+    };
+
+    const handleDeposit: FormEventHandler = (e) => {
         e.preventDefault();
-        depositCapForm.post(`/investors/${investor.id}/deposit-capital`, {
+        depositForm.post(`/investors/${investor.id}/deposit`, {
             onSuccess: () => {
-                setDepositCapitalOpen(false);
-                depositCapForm.reset();
+                setDepositOpen(false);
+                depositForm.setData({ amount: '', transaction_date: today, notes: '' });
             },
         });
     };
 
-    const handleWithdrawCapital: FormEventHandler = (e) => {
+    const handleWithdraw: FormEventHandler = (e) => {
         e.preventDefault();
-        withdrawCapForm.post(`/investors/${investor.id}/withdraw-capital`, {
+        withdrawForm.post(`/investors/${investor.id}/withdraw`, {
             onSuccess: () => {
-                setWithdrawCapitalOpen(false);
-                withdrawCapForm.reset();
+                setWithdrawOpen(false);
+                withdrawForm.setData({
+                    amount: '',
+                    withdraw_from: defaultWithdrawSource,
+                    transaction_date: today,
+                    notes: '',
+                });
             },
         });
     };
 
-    const handleDistributeProfit: FormEventHandler = (e) => {
+    const handleDepositProfit: FormEventHandler = (e) => {
         e.preventDefault();
-        distProfitForm.post(`/investors/${investor.id}/distribute-profit`, {
+        depositProfitForm.post(`/investors/${investor.id}/deposit-profit`, {
             onSuccess: () => {
-                setDistributeProfitOpen(false);
-                distProfitForm.reset();
+                setDepositProfitOpen(false);
+                depositProfitForm.setData({ amount: '', transaction_date: today, notes: '' });
             },
         });
     };
 
-    const handleWithdrawProfit: FormEventHandler = (e) => {
+    const handleEditSubmit: FormEventHandler = (e) => {
         e.preventDefault();
-        withdrawProfitForm.post(`/investors/${investor.id}/withdraw-profit`, {
-            onSuccess: () => {
-                setWithdrawProfitOpen(false);
-                withdrawProfitForm.reset();
-            },
+        editForm.put(`/investors/${investor.id}`, {
+            onSuccess: () => setEditOpen(false),
         });
     };
 
-    const totalEquity = Number(investor.capital_balance) + Number(investor.profit_balance);
-    const totalHistoricalWithdrawn =
-        Number(investor.total_withdrawn_capital) + Number(investor.total_withdrawn_profits);
+    const applyFilters = (nextType = typeFilter) => {
+        router.get(
+            `/investors/${investor.id}`,
+            {
+                from_date: fromDate || undefined,
+                to_date: toDate || undefined,
+                type: nextType || undefined,
+            },
+            { preserveState: true, preserveScroll: true }
+        );
+    };
 
-    // Table Columns definition for DataGrid
+    const resetFilters = () => {
+        setFromDate('');
+        setToDate('');
+        setTypeFilter('');
+        router.get(`/investors/${investor.id}`, {}, { preserveState: true, preserveScroll: true });
+    };
+
+    const isCredit = (type: string) => type === 'deposit' || type === 'profit_deposit';
+
     const columns: Column<Transaction>[] = [
         {
             header: 'رقم المرجع',
@@ -213,221 +236,141 @@ export default function InvestorShow({ investor, transactions, invoicePurchases 
             className: 'font-mono font-bold text-xs text-primary whitespace-nowrap',
         },
         {
-            header: 'نوع الحركة',
+            header: 'نوع العملية',
+            align: 'center',
             cell: (tx) => <TransactionBadge type={tx.type} />,
-        },
-        {
-            header: 'البيان والتفاصيل',
-            cell: (tx) => (
-                <div className="max-w-md">
-                    <span className="text-xs text-foreground font-medium">{tx.description}</span>
-                </div>
-            ),
         },
         {
             header: 'المبلغ',
             align: 'left',
-            cell: (tx) => (
-                <MoneyDisplay amount={tx.amount} currency={tx.currency} size="sm" variant="default" />
-            ),
-        },
-        {
-            header: 'الرصيد بعد',
-            align: 'left',
-            cell: (tx) => (
-                <MoneyDisplay amount={tx.balance_after} currency={tx.currency} size="sm" />
-            ),
-        },
-        {
-            header: 'التاريخ والوقت',
-            align: 'center',
-            cell: (tx) => (
-                <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap" dir="ltr">
-                    {new Date(tx.transaction_date).toLocaleString('ar-IQ', { dateStyle: 'short', timeStyle: 'short' })}
-                </span>
-            ),
-        },
-        {
-            header: 'المسؤول',
-            align: 'center',
-            cell: (tx) => (
-                <span className="text-muted-foreground whitespace-nowrap text-xs">
-                    {tx.creator?.name || 'النظام'}
-                </span>
-            ),
-        },
-    ];
-
-    // Mobile Card Renderer for DataGrid
-    const renderMobileCard = (tx: Transaction) => (
-        <div className="space-y-1.5 text-xs">
-            <div className="flex items-center justify-between">
-                <span className="font-mono font-bold text-primary">{tx.reference_no}</span>
-                <TransactionBadge type={tx.type} />
-            </div>
-            <div className="flex justify-between items-center font-semibold text-foreground">
-                <span className="truncate max-w-[200px]">{tx.description}</span>
-                <MoneyDisplay amount={tx.amount} currency={tx.currency} size="md" />
-            </div>
-            <div className="flex justify-between items-center text-[10px] text-muted-foreground pt-1 border-t border-border/50">
-                <span>الرصيد بعد: <strong className="font-mono">{Number(tx.balance_after).toLocaleString()} {tx.currency}</strong></span>
-                <span dir="ltr">{new Date(tx.transaction_date).toLocaleDateString('ar-IQ')}</span>
-            </div>
-        </div>
-    );
-
-    // Columns for Invoice Purchases by this Investor
-    const purchaseColumns: Column<InvoicePurchaseItem>[] = [
-        {
-            header: 'رقم الفاتورة',
-            cell: (item) => (
-                <div className="flex flex-col gap-0.5">
-                    <Link
-                        href={`/invoices/${item.sale?.invoice?.id}`}
-                        className="font-mono font-bold text-primary hover:underline flex items-center gap-1"
+            cell: (tx) => {
+                const credit = isCredit(tx.type);
+                return (
+                    <span
+                        className={`font-mono font-bold text-xs sm:text-sm whitespace-nowrap ${
+                            credit
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                        dir="ltr"
                     >
-                        <span>{item.sale?.invoice?.invoice_number || `فاتورة #${item.sale?.invoice_id}`}</span>
-                        <ExternalLink className="h-3 w-3" />
-                    </Link>
-                    <span className="text-[10px] text-muted-foreground font-mono">
-                        بيع #{item.sale?.sale_number}
+                        {credit ? '+' : '-'}
+                        {Number(tx.amount).toLocaleString()} {tx.currency}
                     </span>
+                );
+            },
+        },
+        {
+            header: 'الرصيد قبل ← بعد',
+            align: 'left',
+            cell: (tx) => (
+                <div className="font-mono text-[11px] whitespace-nowrap" dir="ltr">
+                    <span className="text-muted-foreground">{Number(tx.balance_before).toLocaleString()}</span>
+                    <span className="mx-1 text-muted-foreground">→</span>
+                    <span className="font-bold text-foreground">{Number(tx.balance_after).toLocaleString()}</span>
                 </div>
             ),
         },
         {
-            header: 'المبلغ بالدولار',
+            header: 'إجمالي الخزنة بعد',
             align: 'left',
-            cell: (item) => (
-                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    ${Number(item.amount_usd).toLocaleString()}
+            cell: (tx) => (
+                <MoneyDisplay amount={tx.total_balance_after} currency={tx.currency} size="sm" />
+            ),
+        },
+        {
+            header: 'الملاحظة',
+            cell: (tx) => (
+                <span className="text-xs text-foreground/90 max-w-xs block truncate" title={tx.notes || ''}>
+                    {tx.notes || '—'}
                 </span>
             ),
         },
         {
-            header: 'سعر الصرف',
+            header: 'تاريخ العملية',
             align: 'center',
-            cell: (item) => (
-                <span className="font-mono text-xs text-muted-foreground">
-                    {Number(item.exchange_rate).toLocaleString()}
-                </span>
-            ),
-        },
-        {
-            header: 'الكمرك',
-            align: 'center',
-            cell: (item) => (
-                <div className="flex flex-col items-center gap-0.5">
-                    <Badge variant="outline" className="text-[10px] bg-amber-500/10 text-amber-600 border-amber-300">
-                        {Number(item.customs_percentage)}%
-                    </Badge>
-                    <span className="text-[10px] font-mono text-muted-foreground">
-                        {Number(item.customs_amount_iqd).toLocaleString()} د.ع
-                    </span>
-                </div>
-            ),
-        },
-        {
-            header: 'إجمالي المستحق بالدينار',
-            align: 'left',
-            cell: (item) => (
-                <MoneyDisplay
-                    amount={item.amount_after_customs_iqd || item.amount_iqd}
-                    currency="IQD"
-                    size="sm"
-                    variant="default"
-                />
-            ),
-        },
-        {
-            header: 'تاريخ البيع',
-            align: 'center',
-            cell: (item) => (
+            cell: (tx) => (
                 <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap" dir="ltr">
-                    {item.sale?.sale_date || (item.created_at ? new Date(item.created_at).toLocaleDateString('ar-IQ') : '—')}
+                    {new Date(tx.transaction_date).toLocaleDateString('ar-IQ', {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric',
+                    })}
                 </span>
             ),
         },
         {
-            header: 'إجراءات',
+            header: 'سجل التتبع',
             align: 'center',
-            cell: (item) => (
-                item.sale?.invoice?.id ? (
-                    <Button asChild size="sm" variant="ghost" className="h-7 text-xs gap-1">
-                        <Link href={`/invoices/${item.sale?.invoice?.id}`}>
-                            <span>عرض الفاتورة</span>
-                            <ArrowLeft className="h-3 w-3" />
-                        </Link>
-                    </Button>
-                ) : null
+            cell: (tx) => (
+                <div className="text-center whitespace-nowrap">
+                    <div className="text-xs font-medium text-foreground">
+                        {tx.creator?.name || 'النظام'}
+                    </div>
+                    {tx.created_at && (
+                        <div className="text-[10px] text-muted-foreground font-mono" dir="ltr">
+                            {new Date(tx.created_at).toLocaleTimeString('ar-IQ', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                            })}
+                        </div>
+                    )}
+                </div>
             ),
         },
     ];
 
-    const renderMobilePurchaseCard = (item: InvoicePurchaseItem) => (
-        <div className="space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-                <Link
-                    href={`/invoices/${item.sale?.invoice?.id}`}
-                    className="font-mono font-bold text-primary flex items-center gap-1 hover:underline"
-                >
-                    <span>{item.sale?.invoice?.invoice_number || `فاتورة #${item.sale?.invoice_id}`}</span>
-                    <ExternalLink className="h-3 w-3" />
-                </Link>
-                <span className="text-[10px] font-mono text-muted-foreground">
-                    بيع #{item.sale?.sale_number}
-                </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 p-2 bg-muted/40 rounded border border-border/50 text-[11px]">
-                <div>
-                    <span className="text-muted-foreground block text-[10px]">الكمية المباعة:</span>
-                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                        ${Number(item.amount_usd).toLocaleString()}
+    const renderMobileCard = (tx: Transaction) => {
+        const credit = isCredit(tx.type);
+        return (
+            <div className="space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                    <span className="font-mono font-bold text-primary">{tx.reference_no}</span>
+                    <TransactionBadge type={tx.type} />
+                </div>
+                <div className="flex justify-between items-center font-bold">
+                    <span
+                        className={`font-mono text-sm ${
+                            credit ? 'text-emerald-600' : 'text-rose-600'
+                        }`}
+                        dir="ltr"
+                    >
+                        {credit ? '+' : '-'}
+                        {Number(tx.amount).toLocaleString()} {tx.currency}
+                    </span>
+                    <span className="font-mono text-[11px] text-muted-foreground" dir="ltr">
+                        {new Date(tx.transaction_date).toLocaleDateString('ar-IQ')}
                     </span>
                 </div>
-                <div>
-                    <span className="text-muted-foreground block text-[10px]">سعر الصرف:</span>
-                    <span className="font-mono font-semibold">{Number(item.exchange_rate).toLocaleString()}</span>
-                </div>
-                <div>
-                    <span className="text-muted-foreground block text-[10px]">الكمرك ({Number(item.customs_percentage)}%):</span>
-                    <span className="font-mono text-amber-600">{Number(item.customs_amount_iqd).toLocaleString()} د.ع</span>
-                </div>
-                <div>
-                    <span className="text-muted-foreground block text-[10px]">المجموع المستحق:</span>
-                    <span className="font-mono font-bold text-primary">
-                        {Number(item.amount_after_customs_iqd || item.amount_iqd).toLocaleString()} د.ع
-                    </span>
-                </div>
-            </div>
-
-            <div className="flex justify-between items-center text-[10px] text-muted-foreground pt-1 border-t border-border/50">
-                <span dir="ltr">{item.sale?.sale_date || '—'}</span>
-                {item.sale?.invoice?.id && (
-                    <Button asChild size="sm" variant="outline" className="h-6 text-[10px] px-2 gap-1">
-                        <Link href={`/invoices/${item.sale?.invoice?.id}`}>
-                            <span>عرض الفاتورة</span>
-                            <ArrowLeft className="h-3 w-3" />
-                        </Link>
-                    </Button>
+                {tx.notes && (
+                    <p className="text-muted-foreground bg-muted/40 px-2 py-1 rounded text-[11px]">
+                        {tx.notes}
+                    </p>
                 )}
+                <div className="flex justify-between items-center text-[10px] text-muted-foreground pt-1 border-t border-border/50">
+                    <span>
+                        الخزنة بعد: <strong className="font-mono">{Number(tx.total_balance_after).toLocaleString()} {tx.currency}</strong>
+                    </span>
+                    <span>بواسطة: {tx.creator?.name || 'النظام'}</span>
+                </div>
             </div>
-        </div>
-    );
+        );
+    };
 
-    const totalPurchasedUsd = invoicePurchases.reduce((acc, item) => acc + Number(item.amount_usd || 0), 0);
-    const totalPurchasedIqd = invoicePurchases.reduce((acc, item) => acc + Number(item.amount_after_customs_iqd || item.amount_iqd || 0), 0);
+    const availableForWithdraw =
+        withdrawForm.data.withdraw_from === 'profit' ? profitBalance : capitalBalance;
 
     return (
-        <AuthenticatedLayout header={`كشف حساب المستثمر: ${investor.name}`} activeNav="investors">
-            <Head title={`المستثمر: ${investor.name}`} />
+        <AuthenticatedLayout header={`خزنة المستثمر: ${investor.name}`} activeNav="investors">
+            <Head title={`خزنة المستثمر: ${investor.name}`} />
 
             <div className="space-y-6" dir="rtl">
-                {/* 1. Unified PageHeader */}
+                {/* 1. Header */}
                 <PageHeader
                     title={investor.name}
-                    description={`العملة: ${investor.currency} | ${investor.phone ? `الهاتف: ${investor.phone} | ` : ''}نسبة الأرباح: ${investor.profit_rate}%`}
+                    description={`خزنة خاصة منفصلة تماماً عن الخزنة الرئيسية • العملة: ${investor.currency}${
+                        investor.phone ? ` • الهاتف: ${investor.phone}` : ''
+                    }`}
                     icon={User}
                     badge={
                         <div className="flex items-center gap-1.5">
@@ -443,613 +386,568 @@ export default function InvestorShow({ investor, transactions, invoicePurchases 
                         </div>
                     }
                     actions={
-                        <Link href="/investors">
-                            <Button variant="outline" size="sm" className="gap-1.5 text-xs h-9">
-                                <ArrowLeft className="h-3.5 w-3.5" />
-                                <span>العودة لقائمة المستثمرين</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                                size="sm"
+                                onClick={() => setDepositOpen(true)}
+                                className="gap-1.5 text-xs h-9 bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                                <ArrowDownLeft className="h-4 w-4" />
+                                <span>إيداع</span>
                             </Button>
-                        </Link>
+
+                            <Button
+                                size="sm"
+                                onClick={openWithdrawModal}
+                                disabled={totalVaultBalance <= 0}
+                                className="gap-1.5 text-xs h-9 bg-rose-600 hover:bg-rose-700 text-white"
+                            >
+                                <ArrowUpRight className="h-4 w-4" />
+                                <span>سحب</span>
+                            </Button>
+
+                            <Button
+                                size="sm"
+                                onClick={() => setDepositProfitOpen(true)}
+                                className="gap-1.5 text-xs h-9 bg-teal-600 hover:bg-teal-700 text-white"
+                            >
+                                <TrendingUp className="h-4 w-4" />
+                                <span>إيداع ربح</span>
+                            </Button>
+
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                    editForm.setData({
+                                        name: investor.name,
+                                        phone: investor.phone || '',
+                                        status: (investor.status as 'active' | 'inactive') || 'active',
+                                        notes: investor.notes || '',
+                                    });
+                                    setEditOpen(true);
+                                }}
+                                className="gap-1.5 text-xs h-9"
+                            >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                <span>تعديل</span>
+                            </Button>
+
+                            <Link href="/investors">
+                                <Button variant="ghost" size="sm" className="gap-1.5 text-xs h-9">
+                                    <ArrowLeft className="h-3.5 w-3.5" />
+                                    <span>رجوع</span>
+                                </Button>
+                            </Link>
+                        </div>
                     }
                 />
 
-                {/* 2. Interactive Balances & Action Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                    {/* Card 1: Capital */}
-                    <Card className="shadow-xs border-purple-500/20 bg-gradient-to-br from-background to-purple-500/5">
-                        <CardHeader className="pb-2">
-                            <div className="flex items-center justify-between">
-                                <CardTitle className="text-xs font-semibold text-muted-foreground">
-                                    رأس المال الحالي النشط
-                                </CardTitle>
-                                <div className="p-1.5 rounded-md bg-purple-500/10 text-purple-600">
-                                    <PiggyBank className="h-4 w-4" />
+                {/* Optional investor notes banner */}
+                {(investor.notes || investor.phone) && (
+                    <Card className="shadow-xs border-border/70 bg-muted/20">
+                        <CardContent className="py-3 px-4 flex flex-wrap items-center gap-4 text-xs">
+                            {investor.phone && (
+                                <div className="flex items-center gap-1.5 text-muted-foreground">
+                                    <Phone className="h-3.5 w-3.5 text-primary" />
+                                    <span>الهاتف:</span>
+                                    <span className="font-mono font-semibold text-foreground" dir="ltr">
+                                        {investor.phone}
+                                    </span>
                                 </div>
-                            </div>
-                        </CardHeader>
-                        <CardContent className="space-y-3">
-                            <div className="text-2xl font-bold font-mono text-purple-600">
-                                <MoneyDisplay amount={investor.capital_balance} currency={investor.currency} size="lg" variant="purple" />
-                            </div>
-                            <div className="flex gap-1.5 pt-1">
-                                <Button
-                                    size="sm"
-                                    onClick={() => setDepositCapitalOpen(true)}
-                                    className="flex-1 text-xs h-8 gap-1 bg-purple-600 hover:bg-purple-700"
-                                >
-                                    <PlusCircle className="h-3.5 w-3.5" />
-                                    <span>إيداع رأس مال</span>
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setWithdrawCapitalOpen(true)}
-                                    className="flex-1 text-xs h-8 gap-1 border-purple-300 text-purple-700 hover:bg-purple-50 dark:hover:bg-purple-950/30"
-                                >
-                                    <MinusCircle className="h-3.5 w-3.5" />
-                                    <span>استرداد رأس مال</span>
-                                </Button>
-                            </div>
+                            )}
+                            {investor.notes && (
+                                <div className="flex items-center gap-1.5 text-muted-foreground">
+                                    <StickyNote className="h-3.5 w-3.5 text-amber-600" />
+                                    <span>ملاحظة:</span>
+                                    <span className="text-foreground font-medium">{investor.notes}</span>
+                                </div>
+                            )}
                         </CardContent>
                     </Card>
+                )}
 
-                    {/* Card 2: Profit Balance */}
-                    <Card className="shadow-xs border-emerald-500/20 bg-gradient-to-br from-background to-emerald-500/5">
-                        <CardHeader className="pb-2">
-                            <div className="flex items-center justify-between">
-                                <CardTitle className="text-xs font-semibold text-muted-foreground">
-                                    صندوق أرباح المستثمر المتوفرة
-                                </CardTitle>
-                                <div className="p-1.5 rounded-md bg-emerald-500/10 text-emerald-600">
-                                    <TrendingUp className="h-4 w-4" />
-                                </div>
-                            </div>
-                        </CardHeader>
-                        <CardContent className="space-y-3">
-                            <div className="text-2xl font-bold font-mono text-emerald-600">
-                                <MoneyDisplay amount={investor.profit_balance} currency={investor.currency} size="lg" variant="emerald" />
-                            </div>
-                            <div className="flex gap-1.5 pt-1">
-                                <Button
-                                    size="sm"
-                                    onClick={() => setDistributeProfitOpen(true)}
-                                    className="flex-1 text-xs h-8 gap-1 bg-emerald-600 hover:bg-emerald-700"
-                                >
-                                    <PlusCircle className="h-3.5 w-3.5" />
-                                    <span>إثبات أرباح</span>
-                                </Button>
-                                <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setWithdrawProfitOpen(true)}
-                                    disabled={Number(investor.profit_balance) <= 0}
-                                    className="flex-1 text-xs h-8 gap-1 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-                                >
-                                    <ArrowUpRight className="h-3.5 w-3.5" />
-                                    <span>سحب أرباح</span>
-                                </Button>
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    {/* Card 3: Total Equity */}
+                {/* 2. Private Vault Balances */}
+                <StatGrid columns={4}>
                     <StatCard
-                        title="إجمالي حقوق المستثمر الحالية"
-                        value={totalEquity}
-                        color="primary"
+                        title="إجمالي رصيد الخزنة الخاصة"
+                        value={totalVaultBalance}
+                        color="blue"
                         icon={Wallet}
-                        description="مجموع رأس المال النشط + الأرباح"
+                        description={`إجمالي الرصيد المتاح (${investor.currency})`}
                     />
 
-                    {/* Card 4: Historical Withdrawn */}
                     <StatCard
-                        title="إجمالي المسحوبات التاريخية"
-                        value={totalHistoricalWithdrawn}
+                        title="رصيد رأس المال (الإيداعات)"
+                        value={capitalBalance}
+                        color="purple"
+                        icon={PiggyBank}
+                        description={`مجموع الإيداعات: ${vaultStats.totalDeposits.toLocaleString()}`}
+                    />
+
+                    <StatCard
+                        title="رصيد الأرباح المتوفرة"
+                        value={profitBalance}
+                        color="emerald"
+                        icon={TrendingUp}
+                        description={`مجموع أرباح مودعة: ${vaultStats.totalProfitDeposits.toLocaleString()}`}
+                    />
+
+                    <StatCard
+                        title="إجمالي المسحوبات"
+                        value={totalWithdrawn}
                         color="amber"
                         icon={ArrowUpRight}
-                        description="مجموع ما تم سحبه واستلامه نقداً"
+                        description={`عدد الحركات المسجلة: ${vaultStats.transactionsCount}`}
                     />
+                </StatGrid>
+
+                {/* 3. Filter Bar for Tracking Log */}
+                <div className="bg-card p-3.5 rounded-xl border border-border shadow-xs space-y-3">
+                    <div className="flex flex-wrap items-end gap-3">
+                        <div className="space-y-1 min-w-[160px]">
+                            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                <Filter className="h-3 w-3" />
+                                <span>نوع العملية</span>
+                            </Label>
+                            <select
+                                className="w-full h-9 text-xs rounded-md border border-input bg-background px-2.5"
+                                value={typeFilter}
+                                onChange={(e) => {
+                                    setTypeFilter(e.target.value);
+                                    applyFilters(e.target.value);
+                                }}
+                            >
+                                <option value="">كل العمليات</option>
+                                <option value="deposit">إيداع</option>
+                                <option value="withdrawal">سحب (الكل)</option>
+                                <option value="profit_deposit">إيداع ربح</option>
+                            </select>
+                        </div>
+
+                        <div className="space-y-1">
+                            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                <Calendar className="h-3 w-3" />
+                                <span>من تاريخ</span>
+                            </Label>
+                            <Input
+                                type="date"
+                                value={fromDate}
+                                onChange={(e) => setFromDate(e.target.value)}
+                                className="h-9 text-xs font-mono"
+                                dir="ltr"
+                            />
+                        </div>
+
+                        <div className="space-y-1">
+                            <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                <Calendar className="h-3 w-3" />
+                                <span>إلى تاريخ</span>
+                            </Label>
+                            <Input
+                                type="date"
+                                value={toDate}
+                                onChange={(e) => setToDate(e.target.value)}
+                                className="h-9 text-xs font-mono"
+                                dir="ltr"
+                            />
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => applyFilters()}
+                                className="h-9 text-xs gap-1"
+                            >
+                                <Filter className="h-3.5 w-3.5" />
+                                <span>تصفية</span>
+                            </Button>
+
+                            {(fromDate || toDate || typeFilter) && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={resetFilters}
+                                    className="h-9 text-xs gap-1"
+                                >
+                                    <RotateCcw className="h-3.5 w-3.5" />
+                                    <span>إعادة تعيين</span>
+                                </Button>
+                            )}
+                        </div>
+                    </div>
                 </div>
 
-                {/* 3. Dedicated DataGrid for Investor's Invoice Purchases */}
-                <DataGrid<InvoicePurchaseItem>
-                    title="سجل مشتريات المستثمر من الفواتير (الفواتير المباعة له)"
-                    description="قائمة بجميع حصص ومبالغ الفواتير التي تم بيعها لهذا المستثمر مع تفاصيل العملة والكمارك وتكاليفها"
-                    icon={ShoppingCart}
-                    columns={purchaseColumns}
-                    data={invoicePurchases}
-                    total={invoicePurchases.length}
-                    renderMobileCard={renderMobilePurchaseCard}
-                    emptyMessage="لا توجد فواتير تم بيعها لهذا المستثمر حتى الآن."
-                    headerActions={
-                        invoicePurchases.length > 0 ? (
-                            <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs bg-muted/60 px-3 py-1.5 rounded-lg border border-border">
-                                <span>إجمالي الدولار: <strong className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">${totalPurchasedUsd.toLocaleString()}</strong></span>
-                                <span className="text-muted-foreground hidden sm:inline">|</span>
-                                <span>إجمالي المستحق: <strong className="font-mono text-primary font-bold">{totalPurchasedIqd.toLocaleString()} د.ع</strong></span>
-                            </div>
-                        ) : undefined
-                    }
-                />
-
-                {/* 4. Unified DataGrid for Ledger */}
+                {/* 4. Tracking Ledger */}
                 <DataGrid<Transaction>
-                    title={`سجل العمليات المالية والتدفقات الخاصة بالمستثمر`}
-                    description="كشف حساب تفصيلي بجميع إيداعات رأس المال، إثبات الأرباح، والمسحوبات النقدية"
+                    title="سجل تتبع خزنة المستثمر الخاصة"
+                    description="توثيق كامل لكل عمليات الإيداع والسحب وإيداع الأرباح مع التاريخ والملاحظة والمستخدم المسؤول"
                     icon={FileText}
                     columns={columns}
                     data={transactions.data}
                     total={transactions.total}
                     links={transactions.links}
                     renderMobileCard={renderMobileCard}
-                    emptyMessage="لا توجد حركات مسجلة لهذا المستثمر بعد."
+                    emptyMessage="لا توجد عمليات مسجلة في خزنة هذا المستثمر بعد."
                 />
             </div>
 
-            {/* Modal: Deposit Capital */}
-            <Dialog open={depositCapitalOpen} onOpenChange={setDepositCapitalOpen}>
+            {/* Modal 1: Manual Deposit (إيداع) */}
+            <Dialog open={depositOpen} onOpenChange={setDepositOpen}>
                 <DialogContent className="sm:max-w-md" dir="rtl">
                     <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2 text-purple-600">
+                        <DialogTitle className="flex items-center gap-2 text-emerald-600">
                             <PlusCircle className="h-5 w-5" />
-                            <span>إيداع رأس مال إضافي - {investor.name}</span>
+                            <span>إيداع في خزنة المستثمر - {investor.name}</span>
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            يزيد من رأس مال المستثمر، ويتم توريد النقد في الصندوق أو الحساب البنكي المختار
+                            يضاف المبلغ إلى خزنة المستثمر الخاصة فقط ولا يؤثر على الخزنة الرئيسية
                         </DialogDescription>
                     </DialogHeader>
 
-                    <form onSubmit={handleDepositCapital} className="space-y-3.5">
+                    <form onSubmit={handleDeposit} className="space-y-3.5">
                         <div className="space-y-1.5">
-                            <Label htmlFor="dep-cap-amt" className="text-xs font-semibold">
-                                المبلغ المراد إيداعه <span className="text-destructive">*</span>
+                            <Label htmlFor="dep-amount" className="text-xs font-semibold">
+                                المبلغ ({investor.currency}) <span className="text-destructive">*</span>
                             </Label>
                             <Input
-                                id="dep-cap-amt"
+                                id="dep-amount"
                                 type="number"
                                 step="any"
-                                min="1"
+                                min="0.01"
                                 placeholder="0.00"
                                 dir="ltr"
                                 className="text-lg font-mono font-bold"
-                                value={depositCapForm.data.amount}
-                                onChange={(e) => depositCapForm.setData('amount', e.target.value)}
+                                value={depositForm.data.amount}
+                                onChange={(e) => depositForm.setData('amount', e.target.value)}
+                                required
+                            />
+                            {depositForm.errors.amount && (
+                                <p className="text-[11px] text-destructive">{depositForm.errors.amount}</p>
+                            )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="dep-date" className="text-xs font-semibold">
+                                التاريخ <span className="text-destructive">*</span>
+                            </Label>
+                            <Input
+                                id="dep-date"
+                                type="date"
+                                dir="ltr"
+                                className="font-mono text-xs"
+                                value={depositForm.data.transaction_date}
+                                onChange={(e) => depositForm.setData('transaction_date', e.target.value)}
                                 required
                             />
                         </div>
 
                         <div className="space-y-1.5">
-                            <Label className="text-xs font-semibold">جهة استلام النقد</Label>
-                            <div className="grid grid-cols-2 gap-2 text-xs">
-                                <label className="flex items-center gap-2 p-2 rounded border border-border bg-background cursor-pointer">
-                                    <input
-                                        type="radio"
-                                        name="dep_destination_type"
-                                        checked={depositCapForm.data.destination_type === 'fund'}
-                                        onChange={() => {
-                                            depositCapForm.setData((prev) => ({
-                                                ...prev,
-                                                destination_type: 'fund',
-                                                destination_id: funds[0]?.id || 1,
-                                            }));
-                                        }}
-                                    />
-                                    <span>الصندوق الرئيسي (كاش)</span>
-                                </label>
-                                <label className="flex items-center gap-2 p-2 rounded border border-border bg-background cursor-pointer">
-                                    <input
-                                        type="radio"
-                                        name="dep_destination_type"
-                                        checked={depositCapForm.data.destination_type === 'bank'}
-                                        onChange={() => {
-                                            depositCapForm.setData((prev) => ({
-                                                ...prev,
-                                                destination_type: 'bank',
-                                                destination_id: banks[0]?.id || 1,
-                                            }));
-                                        }}
-                                    />
-                                    <span>حساب بنكي</span>
-                                </label>
-                            </div>
-                        </div>
-
-                        {depositCapForm.data.destination_type === 'fund' ? (
-                            <div className="space-y-1.5">
-                                <Label className="text-xs font-semibold">اختر الصندوق</Label>
-                                <select
-                                    className="w-full text-xs rounded-md border border-input bg-background p-2"
-                                    value={depositCapForm.data.destination_id}
-                                    onChange={(e) => depositCapForm.setData('destination_id', Number(e.target.value))}
-                                >
-                                    {funds.map((f) => (
-                                        <option key={f.id} value={f.id}>
-                                            {f.name} (رصيده الحالي: {Number(f.balance).toLocaleString()} د.ع)
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        ) : (
-                            <div className="space-y-1.5">
-                                <Label className="text-xs font-semibold">اختر المصرف المستلم</Label>
-                                <select
-                                    className="w-full text-xs rounded-md border border-input bg-background p-2"
-                                    value={depositCapForm.data.destination_id}
-                                    onChange={(e) => depositCapForm.setData('destination_id', Number(e.target.value))}
-                                >
-                                    {banks.map((b) => (
-                                        <option key={b.id} value={b.id}>
-                                            {b.name} (رصيده الحالي: {Number(b.balance).toLocaleString()} د.ع)
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        )}
-
-                        <div className="space-y-1.5">
-                            <Label htmlFor="dep-cap-desc" className="text-xs font-semibold">
-                                البيان والملاحظات <span className="text-destructive">*</span>
+                            <Label htmlFor="dep-notes" className="text-xs font-semibold">
+                                ملاحظة <span className="text-muted-foreground font-normal">(اختياري)</span>
                             </Label>
-                            <Input
-                                id="dep-cap-desc"
-                                value={depositCapForm.data.description}
-                                onChange={(e) => depositCapForm.setData('description', e.target.value)}
-                                required
+                            <Textarea
+                                id="dep-notes"
+                                rows={3}
+                                placeholder="أضف ملاحظة اختيارية..."
+                                value={depositForm.data.notes}
+                                onChange={(e) => depositForm.setData('notes', e.target.value)}
                             />
                         </div>
 
                         <DialogFooter className="gap-2 sm:gap-0 pt-2">
-                            <Button type="button" variant="outline" onClick={() => setDepositCapitalOpen(false)}>
+                            <Button type="button" variant="outline" onClick={() => setDepositOpen(false)}>
                                 إلغاء
                             </Button>
                             <Button
                                 type="submit"
-                                disabled={depositCapForm.processing}
-                                className="bg-purple-600 hover:bg-purple-700"
+                                disabled={depositForm.processing}
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white"
                             >
-                                {depositCapForm.processing ? 'جاري التنفيذ...' : 'تأكيد إيداع رأس المال'}
+                                {depositForm.processing ? 'جاري التنفيذ...' : 'تأكيد الإيداع'}
                             </Button>
                         </DialogFooter>
                     </form>
                 </DialogContent>
             </Dialog>
 
-            {/* Modal: Withdraw Capital */}
-            <Dialog open={withdrawCapitalOpen} onOpenChange={setWithdrawCapitalOpen}>
+            {/* Modal 2: Manual Withdraw (سحب) */}
+            <Dialog open={withdrawOpen} onOpenChange={setWithdrawOpen}>
                 <DialogContent className="sm:max-w-md" dir="rtl">
                     <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2 text-amber-600">
+                        <DialogTitle className="flex items-center gap-2 text-rose-600">
                             <MinusCircle className="h-5 w-5" />
-                            <span>سحب واسترداد من رأس المال - {investor.name}</span>
+                            <span>سحب من خزنة المستثمر - {investor.name}</span>
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            يخفض من رأس مال المستثمر ويصرف له النقد من الصندوق أو الحساب البنكي المختار
+                            يُخصم المبلغ من خزنة المستثمر الخاصة فقط ولا يؤثر على الخزنة الرئيسية
                         </DialogDescription>
                     </DialogHeader>
 
-                    <form onSubmit={handleWithdrawCapital} className="space-y-3.5">
-                        <div className="p-3 rounded-lg bg-purple-500/10 border border-purple-500/20 text-xs text-purple-700 dark:text-purple-400">
-                            رأس المال الحالي المتاح: <strong>{Number(investor.capital_balance).toLocaleString()} {investor.currency}</strong>
-                        </div>
-
+                    <form onSubmit={handleWithdraw} className="space-y-3.5">
                         <div className="space-y-1.5">
-                            <Label htmlFor="with-cap-amt" className="text-xs font-semibold">
-                                المبلغ المراد استرداده <span className="text-destructive">*</span>
-                            </Label>
-                            <Input
-                                id="with-cap-amt"
-                                type="number"
-                                step="any"
-                                min="1"
-                                max={Number(investor.capital_balance)}
-                                placeholder="0.00"
-                                dir="ltr"
-                                className="text-lg font-mono font-bold"
-                                value={withdrawCapForm.data.amount}
-                                onChange={(e) => withdrawCapForm.setData('amount', e.target.value)}
-                                required
-                            />
-                        </div>
-
-                        <div className="space-y-1.5">
-                            <Label className="text-xs font-semibold">مصدر صرف الأموال</Label>
+                            <Label className="text-xs font-semibold">السحب من</Label>
                             <div className="grid grid-cols-2 gap-2 text-xs">
-                                <label className="flex items-center gap-2 p-2 rounded border border-border bg-background cursor-pointer">
-                                    <input
-                                        type="radio"
-                                        name="with_source_type"
-                                        checked={withdrawCapForm.data.source_type === 'fund'}
-                                        onChange={() => {
-                                            withdrawCapForm.setData((prev) => ({
-                                                ...prev,
-                                                source_type: 'fund',
-                                                source_id: funds[0]?.id || 1,
-                                            }));
-                                        }}
-                                    />
-                                    <span>الصندوق الرئيسي (كاش)</span>
-                                </label>
-                                <label className="flex items-center gap-2 p-2 rounded border border-border bg-background cursor-pointer">
-                                    <input
-                                        type="radio"
-                                        name="with_source_type"
-                                        checked={withdrawCapForm.data.source_type === 'bank'}
-                                        onChange={() => {
-                                            withdrawCapForm.setData((prev) => ({
-                                                ...prev,
-                                                source_type: 'bank',
-                                                source_id: banks[0]?.id || 1,
-                                            }));
-                                        }}
-                                    />
-                                    <span>حساب بنكي</span>
-                                </label>
-                            </div>
-                        </div>
-
-                        {withdrawCapForm.data.source_type === 'fund' ? (
-                            <div className="space-y-1.5">
-                                <Label className="text-xs font-semibold">صرف من صندوق</Label>
-                                <select
-                                    className="w-full text-xs rounded-md border border-input bg-background p-2"
-                                    value={withdrawCapForm.data.source_id}
-                                    onChange={(e) => withdrawCapForm.setData('source_id', Number(e.target.value))}
+                                <label
+                                    className={`flex flex-col gap-1 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                                        withdrawForm.data.withdraw_from === 'capital'
+                                            ? 'border-purple-500 bg-purple-500/10'
+                                            : 'border-border bg-background'
+                                    } ${capitalBalance <= 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                                 >
-                                    {funds.map((f) => (
-                                        <option key={f.id} value={f.id}>
-                                            {f.name} (رصيده المتاح: {Number(f.balance).toLocaleString()} د.ع)
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        ) : (
-                            <div className="space-y-1.5">
-                                <Label className="text-xs font-semibold">صرف من مصرف</Label>
-                                <select
-                                    className="w-full text-xs rounded-md border border-input bg-background p-2"
-                                    value={withdrawCapForm.data.source_id}
-                                    onChange={(e) => withdrawCapForm.setData('source_id', Number(e.target.value))}
+                                    <div className="flex items-center gap-2 font-semibold">
+                                        <input
+                                            type="radio"
+                                            name="withdraw_from"
+                                            value="capital"
+                                            disabled={capitalBalance <= 0}
+                                            checked={withdrawForm.data.withdraw_from === 'capital'}
+                                            onChange={() => withdrawForm.setData('withdraw_from', 'capital')}
+                                        />
+                                        <span>رأس المال</span>
+                                    </div>
+                                    <span className="font-mono text-[11px] text-purple-600 font-bold" dir="ltr">
+                                        {capitalBalance.toLocaleString()} {investor.currency}
+                                    </span>
+                                </label>
+
+                                <label
+                                    className={`flex flex-col gap-1 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                                        withdrawForm.data.withdraw_from === 'profit'
+                                            ? 'border-emerald-500 bg-emerald-500/10'
+                                            : 'border-border bg-background'
+                                    } ${profitBalance <= 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                                 >
-                                    {banks.map((b) => (
-                                        <option key={b.id} value={b.id}>
-                                            {b.name} (رصيده المتاح: {Number(b.balance).toLocaleString()} د.ع)
-                                        </option>
-                                    ))}
-                                </select>
+                                    <div className="flex items-center gap-2 font-semibold">
+                                        <input
+                                            type="radio"
+                                            name="withdraw_from"
+                                            value="profit"
+                                            disabled={profitBalance <= 0}
+                                            checked={withdrawForm.data.withdraw_from === 'profit'}
+                                            onChange={() => withdrawForm.setData('withdraw_from', 'profit')}
+                                        />
+                                        <span>الأرباح</span>
+                                    </div>
+                                    <span className="font-mono text-[11px] text-emerald-600 font-bold" dir="ltr">
+                                        {profitBalance.toLocaleString()} {investor.currency}
+                                    </span>
+                                </label>
                             </div>
-                        )}
-
-                        <div className="space-y-1.5">
-                            <Label htmlFor="with-cap-desc" className="text-xs font-semibold">
-                                البيان <span className="text-destructive">*</span>
-                            </Label>
-                            <Input
-                                id="with-cap-desc"
-                                value={withdrawCapForm.data.description}
-                                onChange={(e) => withdrawCapForm.setData('description', e.target.value)}
-                                required
-                            />
-                        </div>
-
-                        <DialogFooter className="gap-2 sm:gap-0 pt-2">
-                            <Button type="button" variant="outline" onClick={() => setWithdrawCapitalOpen(false)}>
-                                إلغاء
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={withdrawCapForm.processing}
-                                className="bg-amber-600 hover:bg-amber-700 text-white"
-                            >
-                                {withdrawCapForm.processing ? 'جاري التنفيذ...' : 'تأكيد استرداد رأس المال'}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            {/* Modal: Distribute Profit */}
-            <Dialog open={distributeProfitOpen} onOpenChange={setDistributeProfitOpen}>
-                <DialogContent className="sm:max-w-md" dir="rtl">
-                    <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2 text-emerald-600">
-                            <PlusCircle className="h-5 w-5" />
-                            <span>إثبات وتوزيع أرباح في محفظة - {investor.name}</span>
-                        </DialogTitle>
-                        <DialogDescription className="text-xs">
-                            إضافة أرباح مستحقة إلى (صندوق أرباح المستثمر) لتكون متوفرة وجاهزة للسحب لاحقاً
-                        </DialogDescription>
-                    </DialogHeader>
-
-                    <form onSubmit={handleDistributeProfit} className="space-y-3.5">
-                        <div className="p-3 rounded-lg bg-muted/60 border border-border text-xs space-y-1">
-                            <div>رأس مال المستثمر الحالي: <strong>{Number(investor.capital_balance).toLocaleString()} د.ع</strong></div>
-                            <div>النسبة المعتمدة: <strong>{investor.profit_rate}%</strong></div>
-                            <div>صندوق الأرباح المتوفر حالياً: <strong className="text-emerald-600">{Number(investor.profit_balance).toLocaleString()} د.ع</strong></div>
                         </div>
 
                         <div className="space-y-1.5">
-                            <Label htmlFor="dist-amt" className="text-xs font-semibold">
-                                مبلغ الأرباح المستحقة <span className="text-destructive">*</span>
+                            <Label htmlFor="with-amount" className="text-xs font-semibold">
+                                المبلغ ({investor.currency}) <span className="text-destructive">*</span>
                             </Label>
                             <Input
-                                id="dist-amt"
+                                id="with-amount"
                                 type="number"
                                 step="any"
-                                min="1"
+                                min="0.01"
+                                max={availableForWithdraw}
                                 placeholder="0.00"
                                 dir="ltr"
                                 className="text-lg font-mono font-bold"
-                                value={distProfitForm.data.amount}
-                                onChange={(e) => distProfitForm.setData('amount', e.target.value)}
+                                value={withdrawForm.data.amount}
+                                onChange={(e) => withdrawForm.setData('amount', e.target.value)}
                                 required
                             />
-                        </div>
-
-                        <div className="space-y-1.5">
-                            <Label htmlFor="dist-desc" className="text-xs font-semibold">
-                                البيان والفترة المالية <span className="text-destructive">*</span>
-                            </Label>
-                            <Input
-                                id="dist-desc"
-                                placeholder="مثال: أرباح الربع الثالث لعام 2026"
-                                value={distProfitForm.data.description}
-                                onChange={(e) => distProfitForm.setData('description', e.target.value)}
-                                required
-                            />
-                        </div>
-
-                        <DialogFooter className="gap-2 sm:gap-0 pt-2">
-                            <Button type="button" variant="outline" onClick={() => setDistributeProfitOpen(false)}>
-                                إلغاء
-                            </Button>
-                            <Button
-                                type="submit"
-                                disabled={distProfitForm.processing}
-                                className="bg-emerald-600 hover:bg-emerald-700"
-                            >
-                                {distProfitForm.processing ? 'جاري الإثبات...' : 'إثبات الأرباح في المحفظة'}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
-            {/* Modal: Withdraw Profit */}
-            <Dialog open={withdrawProfitOpen} onOpenChange={setWithdrawProfitOpen}>
-                <DialogContent className="sm:max-w-md" dir="rtl">
-                    <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2 text-emerald-600">
-                            <ArrowUpRight className="h-5 w-5" />
-                            <span>صرف أرباح نقدية للمستثمر - {investor.name}</span>
-                        </DialogTitle>
-                        <DialogDescription className="text-xs">
-                            يتم خصم المبلغ من رصيد أرباح المستثمر المتوفرة وصرفه له نقدياً من الصندوق الرئيسي أو البنك
-                        </DialogDescription>
-                    </DialogHeader>
-
-                    <form onSubmit={handleWithdrawProfit} className="space-y-3.5">
-                        {/* Clarity Notice */}
-                        <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-800 dark:text-emerald-300 space-y-1">
-                            <div className="flex items-center gap-1.5 font-bold">
-                                <AlertCircle className="h-4 w-4 shrink-0 text-emerald-600" />
-                                <span>صندوق أرباح المستثمر المتاح للسحب:</span>
-                            </div>
-                            <div className="text-base font-mono font-bold text-emerald-700 dark:text-emerald-400">
-                                {Number(investor.profit_balance).toLocaleString()} {investor.currency}
-                            </div>
-                            <p className="text-[11px] text-muted-foreground mt-0.5">
-                                المبلغ المسحوب يقلل رصيد أرباح المستثمر مباشرة ويتم إخراجه من الصندوق المختار.
+                            <p className="text-[11px] text-muted-foreground">
+                                المتوفر للسحب: <strong className="font-mono">{availableForWithdraw.toLocaleString()} {investor.currency}</strong>
                             </p>
                         </div>
 
                         <div className="space-y-1.5">
-                            <Label htmlFor="with-prof-amt" className="text-xs font-semibold">
-                                المبلغ المراد سحبه من الأرباح <span className="text-destructive">*</span>
+                            <Label htmlFor="with-date" className="text-xs font-semibold">
+                                التاريخ <span className="text-destructive">*</span>
                             </Label>
                             <Input
-                                id="with-prof-amt"
-                                type="number"
-                                step="any"
-                                min="1"
-                                max={Number(investor.profit_balance)}
-                                placeholder="0.00"
+                                id="with-date"
+                                type="date"
                                 dir="ltr"
-                                className="text-lg font-mono font-bold"
-                                value={withdrawProfitForm.data.amount}
-                                onChange={(e) => withdrawProfitForm.setData('amount', e.target.value)}
+                                className="font-mono text-xs"
+                                value={withdrawForm.data.transaction_date}
+                                onChange={(e) => withdrawForm.setData('transaction_date', e.target.value)}
                                 required
                             />
                         </div>
 
                         <div className="space-y-1.5">
-                            <Label className="text-xs font-semibold">جهة صرف وتوريد المبلغ نقدياً للمستثمر</Label>
-                            <div className="grid grid-cols-2 gap-2 text-xs">
-                                <label className="flex items-center gap-2 p-2 rounded border border-border bg-background cursor-pointer">
-                                    <input
-                                        type="radio"
-                                        name="wp_source_type"
-                                        checked={withdrawProfitForm.data.source_type === 'fund'}
-                                        onChange={() => {
-                                            withdrawProfitForm.setData((prev) => ({
-                                                ...prev,
-                                                source_type: 'fund',
-                                                source_id: funds[0]?.id || 1,
-                                            }));
-                                        }}
-                                    />
-                                    <span>الصندوق الرئيسي (كاش)</span>
-                                </label>
-                                <label className="flex items-center gap-2 p-2 rounded border border-border bg-background cursor-pointer">
-                                    <input
-                                        type="radio"
-                                        name="wp_source_type"
-                                        checked={withdrawProfitForm.data.source_type === 'bank'}
-                                        onChange={() => {
-                                            withdrawProfitForm.setData((prev) => ({
-                                                ...prev,
-                                                source_type: 'bank',
-                                                source_id: banks[0]?.id || 1,
-                                            }));
-                                        }}
-                                    />
-                                    <span>حساب بنكي</span>
-                                </label>
-                            </div>
-                        </div>
-
-                        {withdrawProfitForm.data.source_type === 'fund' ? (
-                            <div className="space-y-1.5">
-                                <Label className="text-xs font-semibold">صرف من صندوق الخزينة</Label>
-                                <select
-                                    className="w-full text-xs rounded-md border border-input bg-background p-2"
-                                    value={withdrawProfitForm.data.source_id}
-                                    onChange={(e) => withdrawProfitForm.setData('source_id', Number(e.target.value))}
-                                >
-                                    {funds.map((f) => (
-                                        <option key={f.id} value={f.id}>
-                                            {f.name} (رصيده المتاح: {Number(f.balance).toLocaleString()} د.ع)
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        ) : (
-                            <div className="space-y-1.5">
-                                <Label className="text-xs font-semibold">صرف عبر تحويل بنكي من</Label>
-                                <select
-                                    className="w-full text-xs rounded-md border border-input bg-background p-2"
-                                    value={withdrawProfitForm.data.source_id}
-                                    onChange={(e) => withdrawProfitForm.setData('source_id', Number(e.target.value))}
-                                >
-                                    {banks.map((b) => (
-                                        <option key={b.id} value={b.id}>
-                                            {b.name} (رصيده المتاح: {Number(b.balance).toLocaleString()} د.ع)
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        )}
-
-                        <div className="space-y-1.5">
-                            <Label htmlFor="with-prof-desc" className="text-xs font-semibold">
-                                البيان <span className="text-destructive">*</span>
+                            <Label htmlFor="with-notes" className="text-xs font-semibold">
+                                ملاحظة <span className="text-muted-foreground font-normal">(اختياري)</span>
                             </Label>
-                            <Input
-                                id="with-prof-desc"
-                                value={withdrawProfitForm.data.description}
-                                onChange={(e) => withdrawProfitForm.setData('description', e.target.value)}
-                                required
+                            <Textarea
+                                id="with-notes"
+                                rows={3}
+                                placeholder="أضف ملاحظة اختيارية..."
+                                value={withdrawForm.data.notes}
+                                onChange={(e) => withdrawForm.setData('notes', e.target.value)}
                             />
                         </div>
 
                         <DialogFooter className="gap-2 sm:gap-0 pt-2">
-                            <Button type="button" variant="outline" onClick={() => setWithdrawProfitOpen(false)}>
+                            <Button type="button" variant="outline" onClick={() => setWithdrawOpen(false)}>
                                 إلغاء
                             </Button>
                             <Button
                                 type="submit"
-                                disabled={withdrawProfitForm.processing}
-                                className="bg-emerald-600 hover:bg-emerald-700"
+                                disabled={withdrawForm.processing || availableForWithdraw <= 0}
+                                className="bg-rose-600 hover:bg-rose-700 text-white"
                             >
-                                {withdrawProfitForm.processing ? 'جاري الصرف...' : 'تأكيد صرف الأرباح نقدياً'}
+                                {withdrawForm.processing ? 'جاري التنفيذ...' : 'تأكيد السحب'}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            {/* Modal 3: Manual Profit Deposit (إيداع ربح) */}
+            <Dialog open={depositProfitOpen} onOpenChange={setDepositProfitOpen}>
+                <DialogContent className="sm:max-w-md" dir="rtl">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2 text-teal-600">
+                            <TrendingUp className="h-5 w-5" />
+                            <span>إيداع ربح في خزنة المستثمر - {investor.name}</span>
+                        </DialogTitle>
+                        <DialogDescription className="text-xs">
+                            إضافة ربح يدوياً إلى رصيد أرباح المستثمر في خزنته الخاصة
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <form onSubmit={handleDepositProfit} className="space-y-3.5">
+                        <div className="space-y-1.5">
+                            <Label htmlFor="prof-amount" className="text-xs font-semibold">
+                                مبلغ الربح ({investor.currency}) <span className="text-destructive">*</span>
+                            </Label>
+                            <Input
+                                id="prof-amount"
+                                type="number"
+                                step="any"
+                                min="0.01"
+                                placeholder="0.00"
+                                dir="ltr"
+                                className="text-lg font-mono font-bold"
+                                value={depositProfitForm.data.amount}
+                                onChange={(e) => depositProfitForm.setData('amount', e.target.value)}
+                                required
+                            />
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="prof-date" className="text-xs font-semibold">
+                                التاريخ <span className="text-destructive">*</span>
+                            </Label>
+                            <Input
+                                id="prof-date"
+                                type="date"
+                                dir="ltr"
+                                className="font-mono text-xs"
+                                value={depositProfitForm.data.transaction_date}
+                                onChange={(e) => depositProfitForm.setData('transaction_date', e.target.value)}
+                                required
+                            />
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="prof-notes" className="text-xs font-semibold">
+                                ملاحظة <span className="text-muted-foreground font-normal">(اختياري)</span>
+                            </Label>
+                            <Textarea
+                                id="prof-notes"
+                                rows={3}
+                                placeholder="أضف ملاحظة اختيارية..."
+                                value={depositProfitForm.data.notes}
+                                onChange={(e) => depositProfitForm.setData('notes', e.target.value)}
+                            />
+                        </div>
+
+                        <DialogFooter className="gap-2 sm:gap-0 pt-2">
+                            <Button type="button" variant="outline" onClick={() => setDepositProfitOpen(false)}>
+                                إلغاء
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={depositProfitForm.processing}
+                                className="bg-teal-600 hover:bg-teal-700 text-white"
+                            >
+                                {depositProfitForm.processing ? 'جاري التنفيذ...' : 'تأكيد إيداع الربح'}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            {/* Modal 4: Edit Investor */}
+            <Dialog open={editOpen} onOpenChange={setEditOpen}>
+                <DialogContent className="sm:max-w-md" dir="rtl">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <Edit3 className="h-5 w-5 text-primary" />
+                            <span>تعديل بيانات المستثمر</span>
+                        </DialogTitle>
+                    </DialogHeader>
+
+                    <form onSubmit={handleEditSubmit} className="space-y-3.5">
+                        <div className="space-y-1.5">
+                            <Label htmlFor="show-edit-name" className="text-xs font-semibold">
+                                اسم المستثمر <span className="text-destructive">*</span>
+                            </Label>
+                            <Input
+                                id="show-edit-name"
+                                value={editForm.data.name}
+                                onChange={(e) => editForm.setData('name', e.target.value)}
+                                required
+                            />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="space-y-1.5">
+                                <Label htmlFor="show-edit-phone" className="text-xs font-semibold">
+                                    رقم الهاتف <span className="text-muted-foreground font-normal">(اختياري)</span>
+                                </Label>
+                                <Input
+                                    id="show-edit-phone"
+                                    dir="ltr"
+                                    className="font-mono text-xs"
+                                    value={editForm.data.phone}
+                                    onChange={(e) => editForm.setData('phone', e.target.value)}
+                                />
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label className="text-xs font-semibold">حالة الحساب</Label>
+                                <select
+                                    className="w-full h-9 text-xs rounded-md border border-input bg-background px-2.5"
+                                    value={editForm.data.status}
+                                    onChange={(e) => editForm.setData('status', e.target.value as 'active' | 'inactive')}
+                                >
+                                    <option value="active">نشط (فعال)</option>
+                                    <option value="inactive">متوقف مؤقتاً</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="show-edit-notes" className="text-xs font-semibold">
+                                ملاحظة <span className="text-muted-foreground font-normal">(اختياري)</span>
+                            </Label>
+                            <Textarea
+                                id="show-edit-notes"
+                                rows={3}
+                                value={editForm.data.notes}
+                                onChange={(e) => editForm.setData('notes', e.target.value)}
+                            />
+                        </div>
+
+                        <DialogFooter className="gap-2 sm:gap-0 pt-2">
+                            <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
+                                إلغاء
+                            </Button>
+                            <Button type="submit" disabled={editForm.processing}>
+                                {editForm.processing ? 'جاري الحفظ...' : 'حفظ التعديلات'}
                             </Button>
                         </DialogFooter>
                     </form>

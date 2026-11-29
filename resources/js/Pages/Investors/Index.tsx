@@ -1,6 +1,7 @@
-import { useState, FormEventHandler } from 'react';
-import { Head, useForm, Link, router } from '@inertiajs/react';
+import { useState, useEffect, FormEventHandler } from 'react';
+import { Head, useForm, Link, router, usePage } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import { PageProps } from '@/types';
 import {
     PageHeader,
     StatCard,
@@ -13,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
 import {
     Dialog,
     DialogContent,
@@ -25,77 +27,72 @@ import {
     TrendingUp,
     Users,
     PlusCircle,
-    Eye,
     Edit3,
     Wallet,
     PiggyBank,
     ArrowUpRight,
     Phone,
+    Search,
+    RotateCcw,
+    Trash2,
+    Vault,
 } from 'lucide-react';
+import { toast } from 'sonner';
 
 interface Investor {
     id: number;
     code: string;
     name: string;
-    phone?: string;
-    currency: string;
+    phone?: string | null;
+    currency: 'IQD' | 'USD' | string;
     capital_balance: number | string;
     profit_balance: number | string;
     total_withdrawn_capital: number | string;
     total_withdrawn_profits: number | string;
-    profit_rate: number | string;
-    status: string;
+    status: 'active' | 'inactive' | string;
+    notes?: string | null;
     transactions_count?: number;
-}
-
-interface Fund {
-    id: number;
-    name: string;
-    balance: number | string;
-}
-
-interface Bank {
-    id: number;
-    name: string;
-    balance: number | string;
 }
 
 interface Props {
     investors: Investor[];
-    funds: Fund[];
-    banks: Bank[];
+    filters?: {
+        search?: string;
+    };
     stats: {
         totalCapital: number;
         totalProfits: number;
+        totalBalance: number;
         totalWithdrawnCapital: number;
         totalWithdrawnProfits: number;
+        totalWithdrawn: number;
         investorsCount: number;
     };
 }
 
-export default function InvestorsIndex({ investors, funds, banks, stats }: Props) {
+export default function InvestorsIndex({ investors, filters, stats }: Props) {
+    const { flash } = usePage<PageProps>().props;
     const [createOpen, setCreateOpen] = useState(false);
     const [editOpen, setEditOpen] = useState(false);
     const [selectedInvestor, setSelectedInvestor] = useState<Investor | null>(null);
+    const [search, setSearch] = useState(filters?.search || '');
 
-    // Create form
+    useEffect(() => {
+        if (flash?.success) toast.success(flash.success);
+        if (flash?.error) toast.error(flash.error);
+    }, [flash?.success, flash?.error]);
+
     const createForm = useForm({
         name: '',
         phone: '',
-        currency: 'IQD',
-        profit_rate: '0',
-        initial_capital: '',
-        target_type: 'fund',
-        target_id: funds[0]?.id || '',
+        currency: 'IQD' as 'IQD' | 'USD',
         notes: '',
     });
 
-    // Edit form
     const editForm = useForm({
         name: '',
         phone: '',
-        profit_rate: '0',
-        status: 'active',
+        status: 'active' as 'active' | 'inactive',
         notes: '',
     });
 
@@ -104,9 +101,8 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
         editForm.setData({
             name: inv.name,
             phone: inv.phone || '',
-            profit_rate: String(inv.profit_rate || 0),
-            status: inv.status,
-            notes: '',
+            status: (inv.status as 'active' | 'inactive') || 'active',
+            notes: inv.notes || '',
         });
         setEditOpen(true);
     };
@@ -131,7 +127,30 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
         });
     };
 
-    // Table Columns definition for DataGrid
+    const handleDelete = (inv: Investor) => {
+        if (Number(inv.capital_balance) > 0 || Number(inv.profit_balance) > 0) {
+            toast.error('لا يمكن حذف مستثمر لديه رصيد في خزنته الخاصة.');
+            return;
+        }
+        if (window.confirm(`هل أنت متأكد من حذف المستثمر "${inv.name}"؟`)) {
+            router.delete(`/investors/${inv.id}`);
+        }
+    };
+
+    const handleSearch: FormEventHandler = (e) => {
+        e.preventDefault();
+        router.get(
+            '/investors',
+            { search: search.trim() || undefined },
+            { preserveState: true, preserveScroll: true }
+        );
+    };
+
+    const resetSearch = () => {
+        setSearch('');
+        router.get('/investors', {}, { preserveState: true, preserveScroll: true });
+    };
+
     const columns: Column<Investor>[] = [
         {
             header: 'الكود',
@@ -152,13 +171,13 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
         {
             header: 'رقم الهاتف',
             cell: (inv) => (
-                <span className="text-xs font-mono text-muted-foreground whitespace-nowrap">
-                    {inv.phone || '-'}
+                <span className="text-xs font-mono text-muted-foreground whitespace-nowrap" dir="ltr">
+                    {inv.phone || '—'}
                 </span>
             ),
         },
         {
-            header: 'رأس المال الحالي',
+            header: 'رأس المال',
             align: 'left',
             cell: (inv) => (
                 <MoneyDisplay amount={inv.capital_balance} currency={inv.currency} size="sm" variant="purple" />
@@ -172,20 +191,28 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
             ),
         },
         {
-            header: 'إجمالي المستحقات',
+            header: 'رصيد الخزنة الخاصة',
             align: 'left',
             cell: (inv) => {
-                const totalEquity = Number(inv.capital_balance) + Number(inv.profit_balance);
-                return <MoneyDisplay amount={totalEquity} currency={inv.currency} size="sm" variant="default" />;
+                const totalVault = Number(inv.capital_balance) + Number(inv.profit_balance);
+                return <MoneyDisplay amount={totalVault} currency={inv.currency} size="sm" variant="default" />;
             },
         },
         {
-            header: 'النسبة',
+            header: 'ملاحظة',
+            cell: (inv) => (
+                <span className="text-xs text-muted-foreground max-w-[180px] block truncate" title={inv.notes || ''}>
+                    {inv.notes || '—'}
+                </span>
+            ),
+        },
+        {
+            header: 'الحركات',
             align: 'center',
             cell: (inv) => (
-                <span className="font-mono text-xs text-muted-foreground">
-                    {Number(inv.profit_rate) > 0 ? `${inv.profit_rate}%` : '-'}
-                </span>
+                <Badge variant="outline" className="font-mono text-[10px]">
+                    {inv.transactions_count ?? 0}
+                </Badge>
             ),
         },
         {
@@ -203,31 +230,46 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
         {
             header: 'الإجراءات',
             align: 'center',
-            cell: (inv) => (
-                <div className="flex items-center justify-center gap-1">
-                    <Link href={`/investors/${inv.id}`}>
-                        <Button size="sm" variant="outline" className="h-7 text-xs gap-1">
-                            <Eye className="h-3 w-3" />
-                            <span>كشف الحساب</span>
+            cell: (inv) => {
+                const canDelete = Number(inv.capital_balance) <= 0 && Number(inv.profit_balance) <= 0;
+                return (
+                    <div className="flex items-center justify-center gap-1">
+                        <Link href={`/investors/${inv.id}`}>
+                            <Button size="sm" variant="outline" className="h-7 text-xs gap-1">
+                                <Vault className="h-3 w-3" />
+                                <span>الخزنة الخاصة</span>
+                            </Button>
+                        </Link>
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => openEdit(inv)}
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                            title="تعديل البيانات"
+                        >
+                            <Edit3 className="h-3.5 w-3.5" />
                         </Button>
-                    </Link>
-                    <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => openEdit(inv)}
-                        className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                        title="تعديل"
-                    >
-                        <Edit3 className="h-3.5 w-3.5" />
-                    </Button>
-                </div>
-            ),
+                        {canDelete && (
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleDelete(inv)}
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                                title="حذف المستثمر"
+                            >
+                                <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                        )}
+                    </div>
+                );
+            },
         },
     ];
 
-    // Mobile Card Renderer for DataGrid
     const renderMobileCard = (inv: Investor) => {
-        const totalEquity = Number(inv.capital_balance) + Number(inv.profit_balance);
+        const totalVault = Number(inv.capital_balance) + Number(inv.profit_balance);
+        const canDelete = Number(inv.capital_balance) <= 0 && Number(inv.profit_balance) <= 0;
+
         return (
             <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between">
@@ -251,31 +293,37 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
                 {inv.phone && (
                     <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
                         <Phone className="h-3 w-3" />
-                        <span className="font-mono">{inv.phone}</span>
+                        <span className="font-mono" dir="ltr">{inv.phone}</span>
                     </div>
+                )}
+
+                {inv.notes && (
+                    <p className="text-[11px] text-muted-foreground bg-muted/40 px-2 py-1 rounded">
+                        {inv.notes}
+                    </p>
                 )}
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
                     <div className="p-2 rounded-lg bg-purple-500/5 border border-purple-500/10">
-                        <div className="text-[10px] text-muted-foreground">رأس المال النشط</div>
+                        <div className="text-[10px] text-muted-foreground">رأس المال</div>
                         <MoneyDisplay amount={inv.capital_balance} currency={inv.currency} size="sm" variant="purple" />
                     </div>
                     <div className="p-2 rounded-lg bg-emerald-500/5 border border-emerald-500/10">
-                        <div className="text-[10px] text-muted-foreground">صندوق الأرباح</div>
+                        <div className="text-[10px] text-muted-foreground">الأرباح المتوفرة</div>
                         <MoneyDisplay amount={inv.profit_balance} currency={inv.currency} size="sm" variant="emerald" />
                     </div>
                 </div>
 
                 <div className="flex justify-between items-center text-xs pt-1 border-t border-border/50">
-                    <span className="text-muted-foreground">إجمالي المستحقات:</span>
-                    <MoneyDisplay amount={totalEquity} currency={inv.currency} size="sm" variant="default" />
+                    <span className="text-muted-foreground">رصيد الخزنة الخاصة:</span>
+                    <MoneyDisplay amount={totalVault} currency={inv.currency} size="sm" variant="default" />
                 </div>
 
                 <div className="flex items-center gap-2 pt-1">
                     <Link href={`/investors/${inv.id}`} className="flex-1">
                         <Button size="sm" variant="outline" className="w-full text-xs h-8 gap-1">
-                            <Eye className="h-3.5 w-3.5" />
-                            <span>كشف الحساب والعمليات</span>
+                            <Vault className="h-3.5 w-3.5" />
+                            <span>فتح الخزنة الخاصة ({inv.transactions_count ?? 0})</span>
                         </Button>
                     </Link>
                     <Button
@@ -286,20 +334,29 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
                     >
                         <Edit3 className="h-4 w-4" />
                     </Button>
+                    {canDelete && (
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleDelete(inv)}
+                            className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive shrink-0"
+                        >
+                            <Trash2 className="h-4 w-4" />
+                        </Button>
+                    )}
                 </div>
             </div>
         );
     };
 
     return (
-        <AuthenticatedLayout header="إدارة المستثمرين ورؤوس الأموال" activeNav="investors">
-            <Head title="المستثمرين ورؤوس الأموال" />
+        <AuthenticatedLayout header="المستثمرون وخزائنهم الخاصة" activeNav="investors">
+            <Head title="المستثمرون وخزائنهم الخاصة" />
 
             <div className="space-y-6" dir="rtl">
-                {/* 1. Unified PageHeader */}
                 <PageHeader
-                    title="المستثمرون وصناديق الأرباح"
-                    description="إدارة رؤوس أموال الشركاء والمستثمرين، حصص الأرباح، وسجل السحب والإيداع المنفصل لكل مستثمر"
+                    title="المستثمرون والخزائن الخاصة"
+                    description="نظام مستقل للمستثمرين — كل مستثمر يمتلك خزنته الخاصة المنفصلة تماماً عن الخزنة الرئيسية"
                     icon={Users}
                     badge={
                         <Badge variant="secondary" className="font-mono text-xs">
@@ -314,45 +371,66 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
                     }
                 />
 
-                {/* 2. Unified Financial StatGrid */}
                 <StatGrid columns={4}>
                     <StatCard
                         title="إجمالي رؤوس أموال المستثمرين"
                         value={stats.totalCapital}
                         color="purple"
                         icon={PiggyBank}
-                        description="رأس المال النشط قيد التشغيل"
+                        description="مجموع إيداعات رؤوس الأموال النشطة"
                     />
 
                     <StatCard
-                        title="صندوق أرباح المستثمرين المتوفرة"
+                        title="إجمالي أرباح المستثمرين"
                         value={stats.totalProfits}
                         color="emerald"
                         icon={TrendingUp}
-                        description="أرباح مستحقة لم تسحب بعد"
+                        description="الأرباح المتوفرة في خزائن المستثمرين"
                     />
 
                     <StatCard
-                        title="إجمالي الأرباح المسحوبة"
-                        value={stats.totalWithdrawnProfits}
-                        color="amber"
-                        icon={ArrowUpRight}
-                        description="أرباح تم استلامها نقدياً"
-                    />
-
-                    <StatCard
-                        title="رأس المال المسترد سابقاً"
-                        value={stats.totalWithdrawnCapital}
+                        title="إجمالي أرصدة الخزائن الخاصة"
+                        value={stats.totalBalance}
                         color="blue"
                         icon={Wallet}
-                        description="مبالغ رأس مال سحبت تاريخياً"
+                        description="رؤوس الأموال + الأرباح المتوفرة"
+                    />
+
+                    <StatCard
+                        title="إجمالي المسحوبات"
+                        value={stats.totalWithdrawn}
+                        color="amber"
+                        icon={ArrowUpRight}
+                        description="مجموع المبالغ المسحوبة تاريخياً"
                     />
                 </StatGrid>
 
-                {/* 3. Unified DataGrid for Investors */}
+                {/* Search bar */}
+                <form onSubmit={handleSearch} className="flex flex-wrap items-center gap-2 bg-card p-3 rounded-xl border border-border shadow-xs">
+                    <div className="relative flex-1 min-w-[220px]">
+                        <Search className="h-4 w-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2" />
+                        <Input
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder="بحث بالاسم، الكود، أو رقم الهاتف..."
+                            className="pr-9 h-9 text-xs"
+                        />
+                    </div>
+                    <Button type="submit" size="sm" variant="secondary" className="h-9 text-xs gap-1">
+                        <Search className="h-3.5 w-3.5" />
+                        <span>بحث</span>
+                    </Button>
+                    {filters?.search && (
+                        <Button type="button" size="sm" variant="ghost" onClick={resetSearch} className="h-9 text-xs gap-1">
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>إعادة تعيين</span>
+                        </Button>
+                    )}
+                </form>
+
                 <DataGrid<Investor>
-                    title="قائمة المستثمرين ومحافظهم المالية"
-                    description="اضغط على (كشف الحساب) للدخول إلى صندوق المستثمر وعمليات السحب والإيداع الخاصة به"
+                    title="قائمة المستثمرين وخزائنهم الخاصة"
+                    description="اضغط على (الخزنة الخاصة) للدخول إلى خزنة المستثمر وإجراء الإيداع والسحب وإيداع الأرباح مع سجل التتبع"
                     icon={Users}
                     columns={columns}
                     data={investors}
@@ -368,17 +446,17 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
                             <PlusCircle className="h-5 w-5 text-primary" />
-                            <span>تسجيل مستثمر وشريك جديد</span>
+                            <span>إضافة مستثمر جديد</span>
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            أدخل بيانات المستثمر ورأس المال المودع لإنشاء محفظته وحساباته
+                            سيتم إنشاء خزنة خاصة منفصلة للمستثمر تلقائياً
                         </DialogDescription>
                     </DialogHeader>
 
                     <form onSubmit={handleCreate} className="space-y-3.5">
                         <div className="space-y-1.5">
                             <Label htmlFor="create-name" className="text-xs font-semibold">
-                                اسم المستثمر الكامل <span className="text-destructive">*</span>
+                                اسم المستثمر <span className="text-destructive">*</span>
                             </Label>
                             <Input
                                 id="create-name"
@@ -387,12 +465,15 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
                                 onChange={(e) => createForm.setData('name', e.target.value)}
                                 required
                             />
+                            {createForm.errors.name && (
+                                <p className="text-[11px] text-destructive">{createForm.errors.name}</p>
+                            )}
                         </div>
 
                         <div className="grid grid-cols-2 gap-3">
                             <div className="space-y-1.5">
                                 <Label htmlFor="create-phone" className="text-xs font-semibold">
-                                    رقم الهاتف
+                                    رقم الهاتف <span className="text-muted-foreground font-normal">(اختياري)</span>
                                 </Label>
                                 <Input
                                     id="create-phone"
@@ -404,104 +485,29 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
                                 />
                             </div>
                             <div className="space-y-1.5">
-                                <Label htmlFor="create-rate" className="text-xs font-semibold">
-                                    نسبة الربح المتفق عليها (%)
+                                <Label htmlFor="create-currency" className="text-xs font-semibold">
+                                    عملة الخزنة
                                 </Label>
-                                <Input
-                                    id="create-rate"
-                                    type="number"
-                                    step="0.1"
-                                    placeholder="0"
-                                    dir="ltr"
-                                    className="font-mono text-xs"
-                                    value={createForm.data.profit_rate}
-                                    onChange={(e) => createForm.setData('profit_rate', e.target.value)}
-                                />
+                                <select
+                                    id="create-currency"
+                                    className="w-full h-9 text-xs rounded-md border border-input bg-background px-2.5"
+                                    value={createForm.data.currency}
+                                    onChange={(e) => createForm.setData('currency', e.target.value as 'IQD' | 'USD')}
+                                >
+                                    <option value="IQD">دينار عراقي (IQD)</option>
+                                    <option value="USD">دولار أمريكي (USD)</option>
+                                </select>
                             </div>
                         </div>
 
                         <div className="space-y-1.5">
-                            <Label htmlFor="create-capital" className="text-xs font-semibold">
-                                رأس المال الافتتاحي المودع
+                            <Label htmlFor="create-notes" className="text-xs font-semibold">
+                                ملاحظة <span className="text-muted-foreground font-normal">(اختياري)</span>
                             </Label>
-                            <Input
-                                id="create-capital"
-                                type="number"
-                                step="any"
-                                placeholder="0"
-                                dir="ltr"
-                                className="font-mono text-base font-bold"
-                                value={createForm.data.initial_capital}
-                                onChange={(e) => createForm.setData('initial_capital', e.target.value)}
-                            />
-                            <p className="text-[11px] text-muted-foreground">
-                                اتركها 0 إذا لم يتم إيداع رأس المال بعد
-                            </p>
-                        </div>
-
-                        {Number(createForm.data.initial_capital) > 0 && (
-                            <div className="p-3 rounded-lg bg-muted/60 border border-border space-y-2 text-xs">
-                                <div className="font-semibold text-foreground">
-                                    مكان توريد رأس المال نقدياً:
-                                </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                    <label className="flex items-center gap-2 p-2 rounded border border-border bg-background cursor-pointer">
-                                        <input
-                                            type="radio"
-                                            name="target_type"
-                                            value="fund"
-                                            checked={createForm.data.target_type === 'fund'}
-                                            onChange={() => {
-                                                createForm.setData((prev) => ({
-                                                    ...prev,
-                                                    target_type: 'fund',
-                                                    target_id: funds[0]?.id || '',
-                                                }));
-                                            }}
-                                        />
-                                        <span>الصندوق الرئيسي (كاش)</span>
-                                    </label>
-                                    <label className="flex items-center gap-2 p-2 rounded border border-border bg-background cursor-pointer">
-                                        <input
-                                            type="radio"
-                                            name="target_type"
-                                            value="bank"
-                                            checked={createForm.data.target_type === 'bank'}
-                                            onChange={() => {
-                                                createForm.setData((prev) => ({
-                                                    ...prev,
-                                                    target_type: 'bank',
-                                                    target_id: banks[0]?.id || '',
-                                                }));
-                                            }}
-                                        />
-                                        <span>حساب بنكي</span>
-                                    </label>
-                                </div>
-
-                                {createForm.data.target_type === 'bank' && (
-                                    <div className="pt-1">
-                                        <select
-                                            className="w-full text-xs rounded-md border border-input bg-background p-2"
-                                            value={createForm.data.target_id}
-                                            onChange={(e) => createForm.setData('target_id', e.target.value)}
-                                        >
-                                            {banks.map((b) => (
-                                                <option key={b.id} value={b.id}>
-                                                    {b.name} (رصيده: {Number(b.balance).toLocaleString()} د.ع)
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        <div className="space-y-1.5">
-                            <Label htmlFor="create-notes" className="text-xs font-semibold">ملاحظات إضافية</Label>
-                            <Input
+                            <Textarea
                                 id="create-notes"
-                                placeholder="ملاحظات حول الشراكة أو بنود الاتفاق"
+                                rows={3}
+                                placeholder="ملاحظة إضافية حول المستثمر..."
                                 value={createForm.data.notes}
                                 onChange={(e) => createForm.setData('notes', e.target.value)}
                             />
@@ -512,7 +518,7 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
                                 إلغاء
                             </Button>
                             <Button type="submit" disabled={createForm.processing}>
-                                {createForm.processing ? 'جاري التسجيل...' : 'تسجيل المستثمر'}
+                                {createForm.processing ? 'جاري الإضافة...' : 'إضافة المستثمر'}
                             </Button>
                         </DialogFooter>
                     </form>
@@ -545,7 +551,7 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
                         <div className="grid grid-cols-2 gap-3">
                             <div className="space-y-1.5">
                                 <Label htmlFor="edit-phone" className="text-xs font-semibold">
-                                    رقم الهاتف
+                                    رقم الهاتف <span className="text-muted-foreground font-normal">(اختياري)</span>
                                 </Label>
                                 <Input
                                     id="edit-phone"
@@ -556,31 +562,29 @@ export default function InvestorsIndex({ investors, funds, banks, stats }: Props
                                 />
                             </div>
                             <div className="space-y-1.5">
-                                <Label htmlFor="edit-rate" className="text-xs font-semibold">
-                                    نسبة الربح (%)
-                                </Label>
-                                <Input
-                                    id="edit-rate"
-                                    type="number"
-                                    step="0.1"
-                                    dir="ltr"
-                                    className="font-mono text-xs"
-                                    value={editForm.data.profit_rate}
-                                    onChange={(e) => editForm.setData('profit_rate', e.target.value)}
-                                />
+                                <Label className="text-xs font-semibold">حالة الحساب</Label>
+                                <select
+                                    className="w-full h-9 text-xs rounded-md border border-input bg-background px-2.5"
+                                    value={editForm.data.status}
+                                    onChange={(e) => editForm.setData('status', e.target.value as 'active' | 'inactive')}
+                                >
+                                    <option value="active">نشط (فعال)</option>
+                                    <option value="inactive">متوقف مؤقتاً</option>
+                                </select>
                             </div>
                         </div>
 
                         <div className="space-y-1.5">
-                            <Label className="text-xs font-semibold">حالة الحساب</Label>
-                            <select
-                                className="w-full text-xs rounded-md border border-input bg-background p-2"
-                                value={editForm.data.status}
-                                onChange={(e) => editForm.setData('status', e.target.value)}
-                            >
-                                <option value="active">نشط (فعال)</option>
-                                <option value="inactive">متوقف مؤقتاً</option>
-                            </select>
+                            <Label htmlFor="edit-notes" className="text-xs font-semibold">
+                                ملاحظة <span className="text-muted-foreground font-normal">(اختياري)</span>
+                            </Label>
+                            <Textarea
+                                id="edit-notes"
+                                rows={3}
+                                placeholder="ملاحظة إضافية..."
+                                value={editForm.data.notes}
+                                onChange={(e) => editForm.setData('notes', e.target.value)}
+                            />
                         </div>
 
                         <DialogFooter className="gap-2 sm:gap-0 pt-2">

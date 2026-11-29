@@ -46,7 +46,7 @@ class Investor extends Model
 
     public function transactions(): HasMany
     {
-        return $this->hasMany(TreasuryTransaction::class)->latest('transaction_date');
+        return $this->hasMany(InvestorTransaction::class)->latest('transaction_date')->latest('id');
     }
 
     public function invoicePurchases(): HasMany

@@ -70,16 +70,15 @@ Route::middleware('auth')->group(function () {
     Route::post('/treasury/deposit', [TreasuryController::class, 'deposit'])->name('treasury.deposit');
     Route::post('/treasury/withdraw', [TreasuryController::class, 'withdraw'])->name('treasury.withdraw');
 
-    // Investors Management (المستثمرون)
+    // Investors Management & Private Vaults (المستثمرون - منفصل عن الخزنة الرئيسية)
     Route::get('/investors', [InvestorController::class, 'index'])->name('investors.index');
     Route::post('/investors', [InvestorController::class, 'store'])->name('investors.store');
     Route::get('/investors/{investor}', [InvestorController::class, 'show'])->name('investors.show');
     Route::put('/investors/{investor}', [InvestorController::class, 'update'])->name('investors.update');
     Route::delete('/investors/{investor}', [InvestorController::class, 'destroy'])->name('investors.destroy');
-    Route::post('/investors/{investor}/deposit-capital', [InvestorController::class, 'depositCapital'])->name('investors.deposit-capital');
-    Route::post('/investors/{investor}/withdraw-capital', [InvestorController::class, 'withdrawCapital'])->name('investors.withdraw-capital');
-    Route::post('/investors/{investor}/distribute-profit', [InvestorController::class, 'distributeProfit'])->name('investors.distribute-profit');
-    Route::post('/investors/{investor}/withdraw-profit', [InvestorController::class, 'withdrawProfit'])->name('investors.withdraw-profit');
+    Route::post('/investors/{investor}/deposit', [InvestorController::class, 'deposit'])->name('investors.deposit');
+    Route::post('/investors/{investor}/withdraw', [InvestorController::class, 'withdraw'])->name('investors.withdraw');
+    Route::post('/investors/{investor}/deposit-profit', [InvestorController::class, 'depositProfit'])->name('investors.deposit-profit');
 
     // Periodic Inventories & Balance Sheet (الجرد)
     Route::get('/inventories', [PeriodicInventoryController::class, 'index'])->name('inventories.index');

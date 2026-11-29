@@ -2,45 +2,53 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Bank;
-use App\Models\Fund;
 use App\Models\Investor;
-use App\Models\TreasuryTransaction;
-use App\Services\TreasuryService;
+use App\Models\InvestorTransaction;
+use App\Services\InvestorVaultService;
 use Exception;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
 class InvestorController extends Controller
 {
-    public function __construct(protected TreasuryService $treasuryService)
+    public function __construct(protected InvestorVaultService $vaultService)
     {
     }
 
     public function index(Request $request)
     {
-        $investors = Investor::withCount('transactions')
-            ->orderBy('name')
-            ->get();
+        $query = Investor::withCount('transactions')->orderBy('name');
 
-        $funds = Fund::orderBy('name')->get();
-        $banks = Bank::orderBy('name')->get();
+        if ($request->filled('search')) {
+            $search = trim((string) $request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                  ->orWhere('code', 'like', "%{$search}%")
+                  ->orWhere('phone', 'like', "%{$search}%");
+            });
+        }
 
-        $totalCapital = Investor::sum('capital_balance');
-        $totalProfits = Investor::sum('profit_balance');
-        $totalWithdrawnCapital = Investor::sum('total_withdrawn_capital');
-        $totalWithdrawnProfits = Investor::sum('total_withdrawn_profits');
+        $investors = $query->get();
+
+        $totalCapital = (float) Investor::sum('capital_balance');
+        $totalProfits = (float) Investor::sum('profit_balance');
+        $totalWithdrawnCapital = (float) Investor::sum('total_withdrawn_capital');
+        $totalWithdrawnProfits = (float) Investor::sum('total_withdrawn_profits');
+        $investorsCount = Investor::count();
 
         return Inertia::render('Investors/Index', [
             'investors' => $investors,
-            'funds' => $funds,
-            'banks' => $banks,
+            'filters' => [
+                'search' => $request->input('search', ''),
+            ],
             'stats' => [
-                'totalCapital' => (float) $totalCapital,
-                'totalProfits' => (float) $totalProfits,
-                'totalWithdrawnCapital' => (float) $totalWithdrawnCapital,
-                'totalWithdrawnProfits' => (float) $totalWithdrawnProfits,
-                'investorsCount' => $investors->count(),
+                'totalCapital' => $totalCapital,
+                'totalProfits' => $totalProfits,
+                'totalBalance' => $totalCapital + $totalProfits,
+                'totalWithdrawnCapital' => $totalWithdrawnCapital,
+                'totalWithdrawnProfits' => $totalWithdrawnProfits,
+                'totalWithdrawn' => $totalWithdrawnCapital + $totalWithdrawnProfits,
+                'investorsCount' => $investorsCount,
             ],
         ]);
     }
@@ -50,73 +58,96 @@ class InvestorController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'phone' => 'nullable|string|max:50',
-            'currency' => 'required|string|max:10',
-            'profit_rate' => 'nullable|numeric|min:0|max:100',
-            'initial_capital' => 'nullable|numeric|min:0',
-            'target_type' => 'nullable|required_if:initial_capital,>0|in:fund,bank',
-            'target_id' => 'nullable|required_if:initial_capital,>0|integer',
-            'notes' => 'nullable|string|max:500',
+            'currency' => 'nullable|in:IQD,USD',
+            'notes' => 'nullable|string|max:1000',
+        ], [
+            'name.required' => 'يرجى إدخال اسم المستثمر.',
         ]);
 
-        $initialCapital = (float) ($validated['initial_capital'] ?? 0);
-        $targetType = $validated['target_type'] ?? null;
-        $targetId = $validated['target_id'] ?? null;
-
-        unset($validated['initial_capital'], $validated['target_type'], $validated['target_id']);
-
         // Generate unique code (e.g. INV-001)
-        $nextId = (Investor::max('id') ?? 0) + 1;
-        $code = 'INV-' . str_pad($nextId, 3, '0', STR_PAD_LEFT);
+        $nextNumber = (int) (Investor::max('id') ?? 0) + 1;
+        do {
+            $code = 'INV-' . str_pad($nextNumber, 3, '0', STR_PAD_LEFT);
+            $nextNumber++;
+        } while (Investor::where('code', $code)->exists());
 
         $investor = Investor::create([
-            ...$validated,
+            'name' => trim($validated['name']),
+            'phone' => !empty($validated['phone']) ? trim($validated['phone']) : null,
+            'currency' => $validated['currency'] ?? 'IQD',
+            'notes' => !empty($validated['notes']) ? trim($validated['notes']) : null,
             'code' => $code,
             'capital_balance' => 0.00,
             'profit_balance' => 0.00,
+            'total_withdrawn_capital' => 0.00,
+            'total_withdrawn_profits' => 0.00,
+            'profit_rate' => 0.00,
             'status' => 'active',
         ]);
 
-        // If initial capital provided, deposit into chosen fund/bank
-        if ($initialCapital > 0 && $targetType && $targetId) {
-            $moneySource = $targetType === 'fund' 
-                ? Fund::findOrFail($targetId) 
-                : Bank::findOrFail($targetId);
-
-            $this->treasuryService->investorDepositCapital(
-                $investor,
-                $moneySource,
-                $initialCapital,
-                'رأس مال افتتاحي عند تسجيل المستثمر'
-            );
-        }
-
-        return back()->with('success', "تمت إضافة المستثمر [{$investor->name}] بكود {$investor->code} بنجاح.");
+        return back()->with('success', "تمت إضافة المستثمر [{$investor->name}] وإنشاء خزنته الخاصة بكود {$investor->code} بنجاح.");
     }
 
-    public function show(Investor $investor)
+    public function show(Request $request, Investor $investor)
     {
-        $investor->load(['user']);
-
-        $transactions = TreasuryTransaction::where('investor_id', $investor->id)
+        $transactionsQuery = InvestorTransaction::where('investor_id', $investor->id)
             ->with('creator')
-            ->latest('transaction_date')
-            ->paginate(20);
+            ->orderByDesc('transaction_date')
+            ->orderByDesc('id');
 
-        // Load purchased invoices / sales for this investor
-        $invoicePurchases = \App\Models\InvoiceSaleItem::where('investor_id', $investor->id)
-            ->with(['sale.invoice'])
-            ->latest('created_at')
-            ->get();
+        if ($request->filled('from_date')) {
+            $transactionsQuery->whereDate('transaction_date', '>=', $request->from_date);
+        }
 
-        $funds = Fund::orderBy('name')->get();
-        $banks = Bank::orderBy('name')->get();
+        if ($request->filled('to_date')) {
+            $transactionsQuery->whereDate('transaction_date', '<=', $request->to_date);
+        }
+
+        if ($request->filled('type')) {
+            if ($request->type === 'withdrawal') {
+                $transactionsQuery->whereIn('type', ['capital_withdrawal', 'profit_withdrawal']);
+            } elseif (in_array($request->type, ['deposit', 'profit_deposit', 'capital_withdrawal', 'profit_withdrawal'], true)) {
+                $transactionsQuery->where('type', $request->type);
+            }
+        }
+
+        $transactions = $transactionsQuery->paginate(25)->through(function ($tx) {
+            return [
+                'id' => $tx->id,
+                'reference_no' => $tx->reference_no,
+                'type' => $tx->type,
+                'amount' => (float) $tx->amount,
+                'currency' => $tx->currency,
+                'balance_before' => (float) $tx->balance_before,
+                'balance_after' => (float) $tx->balance_after,
+                'total_balance_before' => (float) $tx->total_balance_before,
+                'total_balance_after' => (float) $tx->total_balance_after,
+                'notes' => $tx->notes,
+                'transaction_date' => $tx->transaction_date->toISOString(),
+                'created_at' => $tx->created_at?->toISOString(),
+                'creator' => $tx->creator ? ['name' => $tx->creator->name] : null,
+            ];
+        })->withQueryString();
+
+        $summaryBase = InvestorTransaction::where('investor_id', $investor->id);
+        $totalDeposits = (float) (clone $summaryBase)->where('type', 'deposit')->sum('amount');
+        $totalProfitDeposits = (float) (clone $summaryBase)->where('type', 'profit_deposit')->sum('amount');
+        $totalWithdrawals = (float) (clone $summaryBase)->whereIn('type', ['capital_withdrawal', 'profit_withdrawal'])->sum('amount');
 
         return Inertia::render('Investors/Show', [
             'investor' => $investor,
             'transactions' => $transactions,
-            'invoicePurchases' => $invoicePurchases,
-            'funds' => $funds,
-            'banks' => $banks,
+            'filters' => [
+                'from_date' => $request->input('from_date', ''),
+                'to_date' => $request->input('to_date', ''),
+                'type' => $request->input('type', ''),
+            ],
+            'vaultStats' => [
+                'totalDeposits' => $totalDeposits,
+                'totalProfitDeposits' => $totalProfitDeposits,
+                'totalWithdrawals' => $totalWithdrawals,
+                'transactionsCount' => (clone $summaryBase)->count(),
+            ],
         ]);
     }
 
@@ -125,112 +156,98 @@ class InvestorController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'phone' => 'nullable|string|max:50',
-            'profit_rate' => 'nullable|numeric|min:0|max:100',
             'status' => 'required|in:active,inactive',
-            'notes' => 'nullable|string|max:500',
+            'notes' => 'nullable|string|max:1000',
+        ], [
+            'name.required' => 'يرجى إدخال اسم المستثمر.',
         ]);
 
-        $investor->update($validated);
+        $investor->update([
+            'name' => trim($validated['name']),
+            'phone' => !empty($validated['phone']) ? trim($validated['phone']) : null,
+            'status' => $validated['status'],
+            'notes' => !empty($validated['notes']) ? trim($validated['notes']) : null,
+        ]);
 
         return back()->with('success', 'تم تحديث بيانات المستثمر بنجاح.');
     }
 
-    public function depositCapital(Request $request, Investor $investor)
+    public function deposit(Request $request, Investor $investor)
     {
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:1',
-            'destination_type' => 'required|in:fund,bank',
-            'destination_id' => 'required|integer',
-            'description' => 'required|string|max:500',
+            'amount' => 'required|numeric|min:0.01',
+            'transaction_date' => 'required|date',
+            'notes' => 'nullable|string|max:1000',
+        ], [
+            'amount.required' => 'يرجى إدخال مبلغ الإيداع.',
+            'amount.min' => 'يجب أن يكون مبلغ الإيداع أكبر من الصفر.',
+            'transaction_date.required' => 'يرجى تحديد تاريخ العملية.',
         ]);
 
         try {
-            $moneySource = $validated['destination_type'] === 'fund'
-                ? Fund::findOrFail($validated['destination_id'])
-                : Bank::findOrFail($validated['destination_id']);
-
-            $this->treasuryService->investorDepositCapital(
+            $this->vaultService->deposit(
                 $investor,
-                $moneySource,
                 (float) $validated['amount'],
-                $validated['description']
+                $validated['transaction_date'],
+                $validated['notes'] ?? null
             );
 
-            return back()->with('success', 'تم إيداع رأس المال ودخوله في خزينة الشركة بنجاح.');
+            return back()->with('success', 'تم تسجيل الإيداع في خزنة المستثمر الخاصة بنجاح.');
         } catch (Exception $e) {
             return back()->with('error', $e->getMessage());
         }
     }
 
-    public function withdrawCapital(Request $request, Investor $investor)
+    public function withdraw(Request $request, Investor $investor)
     {
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:1',
-            'source_type' => 'required|in:fund,bank',
-            'source_id' => 'required|integer',
-            'description' => 'required|string|max:500',
+            'amount' => 'required|numeric|min:0.01',
+            'withdraw_from' => 'required|in:capital,profit',
+            'transaction_date' => 'required|date',
+            'notes' => 'nullable|string|max:1000',
+        ], [
+            'amount.required' => 'يرجى إدخال مبلغ السحب.',
+            'amount.min' => 'يجب أن يكون مبلغ السحب أكبر من الصفر.',
+            'withdraw_from.required' => 'يرجى تحديد مصدر السحب (رأس المال أو الأرباح).',
+            'transaction_date.required' => 'يرجى تحديد تاريخ العملية.',
         ]);
 
         try {
-            $moneySource = $validated['source_type'] === 'fund'
-                ? Fund::findOrFail($validated['source_id'])
-                : Bank::findOrFail($validated['source_id']);
-
-            $this->treasuryService->investorWithdrawCapital(
+            $this->vaultService->withdraw(
                 $investor,
-                $moneySource,
                 (float) $validated['amount'],
-                $validated['description']
+                $validated['withdraw_from'],
+                $validated['transaction_date'],
+                $validated['notes'] ?? null
             );
 
-            return back()->with('success', 'تم سحب رأس المال وصرفه للمستثمر بنجاح.');
+            return back()->with('success', 'تم تسجيل السحب من خزنة المستثمر الخاصة بنجاح.');
         } catch (Exception $e) {
             return back()->with('error', $e->getMessage());
         }
     }
 
-    public function distributeProfit(Request $request, Investor $investor)
+    public function depositProfit(Request $request, Investor $investor)
     {
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:1',
-            'description' => 'required|string|max:500',
+            'amount' => 'required|numeric|min:0.01',
+            'transaction_date' => 'required|date',
+            'notes' => 'nullable|string|max:1000',
+        ], [
+            'amount.required' => 'يرجى إدخال مبلغ الربح.',
+            'amount.min' => 'يجب أن يكون مبلغ الربح أكبر من الصفر.',
+            'transaction_date.required' => 'يرجى تحديد تاريخ العملية.',
         ]);
 
         try {
-            $this->treasuryService->investorDistributeProfit(
+            $this->vaultService->depositProfit(
                 $investor,
                 (float) $validated['amount'],
-                $validated['description']
+                $validated['transaction_date'],
+                $validated['notes'] ?? null
             );
 
-            return back()->with('success', 'تم إثبات الأرباح في صندوق أرباح المستثمر بنجاح.');
-        } catch (Exception $e) {
-            return back()->with('error', $e->getMessage());
-        }
-    }
-
-    public function withdrawProfit(Request $request, Investor $investor)
-    {
-        $validated = $request->validate([
-            'amount' => 'required|numeric|min:1',
-            'source_type' => 'required|in:fund,bank',
-            'source_id' => 'required|integer',
-            'description' => 'required|string|max:500',
-        ]);
-
-        try {
-            $moneySource = $validated['source_type'] === 'fund'
-                ? Fund::findOrFail($validated['source_id'])
-                : Bank::findOrFail($validated['source_id']);
-
-            $this->treasuryService->investorWithdrawProfit(
-                $investor,
-                $moneySource,
-                (float) $validated['amount'],
-                $validated['description']
-            );
-
-            return back()->with('success', 'تم صرف الأرباح للمستثمر وخصمها من الرصيد النقدي بنجاح.');
+            return back()->with('success', 'تم إيداع الربح في خزنة المستثمر الخاصة بنجاح.');
         } catch (Exception $e) {
             return back()->with('error', $e->getMessage());
         }
@@ -238,12 +255,8 @@ class InvestorController extends Controller
 
     public function destroy(Investor $investor)
     {
-        if ($investor->is_permanent) {
-            return back()->with('error', 'لا يمكن حذف المستثمر (محمد) لأنه مستثمر نظام ثابت ومرتبط بحسابات الجرد والميزانية.');
-        }
-
-        if ($investor->capital_balance > 0 || $investor->profit_balance > 0) {
-            return back()->with('error', 'لا يمكن حذف مستثمر لديه رصيد رأس مال أو أرباح نشطة.');
+        if ((float) $investor->capital_balance > 0 || (float) $investor->profit_balance > 0) {
+            return back()->with('error', 'لا يمكن حذف مستثمر لديه رصيد في خزنته الخاصة.');
         }
 
         $investor->delete();
@@ -251,4 +264,3 @@ class InvestorController extends Controller
         return redirect()->route('investors.index')->with('success', 'تم حذف المستثمر بنجاح.');
     }
 }
-
