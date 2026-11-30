@@ -3,11 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\PeriodicInventory;
+use App\Services\InvestorVaultService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
 class PeriodicInventoryController extends Controller
 {
+    public function __construct(protected InvestorVaultService $vaultService)
+    {
+    }
     /**
      * Display a listing of periodic inventories (الجرد).
      */
@@ -133,30 +138,40 @@ class PeriodicInventoryController extends Controller
         // 4. الربح = الموجود الكلي - الموجود الكلي السابق
         $profit = $currentNetWorth - $previousNetWorth;
 
-        $inventory = PeriodicInventory::create([
-            'title' => $validated['title'] ?: 'جرد بتاريخ ' . $validated['inventory_date'],
-            'inventory_date' => $validated['inventory_date'],
-            'receivables_items' => $receivables,
-            'payables_items' => $payables,
-            'customs_items' => $customs,
-            'expenses_items' => $expenses,
-            'total_receivables' => $totalReceivables,
-            'total_payables' => $totalPayables,
-            'total_customs' => $totalCustoms,
-            'total_expenses' => $totalExpenses,
-            'actual_cash' => $actualCash,
-            'bank_balance' => $bankBalance,
-            'total_assets' => $availableBalance,
-            'total_liabilities' => $totalLiabilities,
-            'net_worth' => $currentNetWorth,
-            'previous_net_worth' => $previousNetWorth,
-            'inventory_profit' => $profit,
-            'notes' => $validated['notes'] ?? null,
-            'created_by' => auth()->id(),
-        ]);
+        [$inventory, $distribution] = DB::transaction(function () use ($validated, $receivables, $payables, $customs, $expenses, $totalReceivables, $totalPayables, $totalCustoms, $totalExpenses, $actualCash, $bankBalance, $availableBalance, $totalLiabilities, $currentNetWorth, $previousNetWorth, $profit) {
+            $inventory = PeriodicInventory::create([
+                'title' => $validated['title'] ?: 'جرد بتاريخ ' . $validated['inventory_date'],
+                'inventory_date' => $validated['inventory_date'],
+                'receivables_items' => $receivables,
+                'payables_items' => $payables,
+                'customs_items' => $customs,
+                'expenses_items' => $expenses,
+                'total_receivables' => $totalReceivables,
+                'total_payables' => $totalPayables,
+                'total_customs' => $totalCustoms,
+                'total_expenses' => $totalExpenses,
+                'actual_cash' => $actualCash,
+                'bank_balance' => $bankBalance,
+                'total_assets' => $availableBalance,
+                'total_liabilities' => $totalLiabilities,
+                'net_worth' => $currentNetWorth,
+                'previous_net_worth' => $previousNetWorth,
+                'inventory_profit' => $profit,
+                'notes' => $validated['notes'] ?? null,
+                'created_by' => auth()->id(),
+            ]);
+
+            $distribution = $this->vaultService->distributeInventoryProfit($inventory, auth()->id());
+
+            return [$inventory, $distribution];
+        });
+
+        $successMsg = $distribution['distributed']
+            ? "تم حفظ كشف الجرد وتوزيع الربح تلقائياً على {$distribution['count']} مساهمين."
+            : 'تم حفظ كشف الجرد بنجاح.';
 
         return redirect()->route('inventories.show', $inventory->id)
-            ->with('success', 'تم حفظ كشف الجرد بنجاح.');
+            ->with('success', $successMsg);
     }
 
     /**

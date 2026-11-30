@@ -44,6 +44,10 @@ interface PeriodicInventory {
     net_worth: number | string;
     previous_net_worth: number | string;
     inventory_profit: number | string;
+    profit_distributed?: boolean;
+    distributed_at?: string | null;
+    distributed_investors_count?: number;
+    distributed_share_amount?: number | string;
     notes?: string;
     creator?: { name: string };
     created_at: string;
@@ -394,6 +398,22 @@ export default function InventoryShow({ inventory }: Props) {
                                     {Number(inventory.inventory_profit).toLocaleString()} د.ع
                                 </span>
                             </div>
+
+                            {inventory.profit_distributed ? (
+                                <div className="p-3 rounded-lg bg-teal-500/10 border border-teal-500/30 text-xs text-teal-900 dark:text-teal-300 flex items-center justify-between gap-2">
+                                    <span>
+                                        تم توزيع ربح هذا الجرد تلقائياً بالتساوي على{' '}
+                                        <strong className="font-mono">{inventory.distributed_investors_count || 0}</strong> مساهمين
+                                    </span>
+                                    <span className="font-mono font-bold" dir="ltr">
+                                        حصة المساهم: {Number(inventory.distributed_share_amount || 0).toLocaleString()} د.ع
+                                    </span>
+                                </div>
+                            ) : Number(inventory.inventory_profit) <= 0 ? (
+                                <div className="p-2.5 rounded-lg bg-muted/40 border border-border/60 text-[11px] text-muted-foreground">
+                                    لا يوجد ربح موجب للتوزيع على المساهمين في هذا الجرد.
+                                </div>
+                            ) : null}
                         </CardContent>
                     </Card>
                 </div>

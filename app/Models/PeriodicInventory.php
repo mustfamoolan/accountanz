@@ -28,6 +28,10 @@ class PeriodicInventory extends Model
         'net_worth',
         'previous_net_worth',
         'inventory_profit',
+        'profit_distributed',
+        'distributed_at',
+        'distributed_investors_count',
+        'distributed_share_amount',
         'mohammed_opening_cash',
         'mohammed_outflow',
         'mohammed_inflow',
@@ -61,6 +65,10 @@ class PeriodicInventory extends Model
             'net_worth' => 'decimal:2',
             'previous_net_worth' => 'decimal:2',
             'inventory_profit' => 'decimal:2',
+            'profit_distributed' => 'boolean',
+            'distributed_at' => 'datetime',
+            'distributed_investors_count' => 'integer',
+            'distributed_share_amount' => 'decimal:2',
             'mohammed_opening_cash' => 'decimal:2',
             'mohammed_outflow' => 'decimal:2',
             'mohammed_inflow' => 'decimal:2',
@@ -77,6 +85,11 @@ class PeriodicInventory extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function profitTransactions()
+    {
+        return $this->hasMany(InvestorTransaction::class, 'periodic_inventory_id');
     }
 }
 

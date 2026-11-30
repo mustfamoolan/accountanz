@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Investor;
 use App\Models\InvestorTransaction;
+use App\Models\PeriodicInventory;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Support\Facades\DB;
@@ -187,7 +188,7 @@ class InvestorVaultService
     }
 
     /**
-     * Manual profit deposit into the investor's private vault (profit balance) in IQD or USD.
+     * Manual or automatic profit deposit into the investor's private vault (profit balance) in IQD or USD.
      */
     public function depositProfit(
         Investor $investor,
@@ -195,7 +196,8 @@ class InvestorVaultService
         string $transactionDate,
         ?string $notes = null,
         ?int $userId = null,
-        string $currency = 'IQD'
+        string $currency = 'IQD',
+        ?int $periodicInventoryId = null
     ): InvestorTransaction {
         if ($amount <= 0) {
             throw new Exception('يجب أن يكون مبلغ إيداع الربح أكبر من الصفر.');
@@ -203,7 +205,7 @@ class InvestorVaultService
 
         $cols = $this->resolveCurrencyColumns($currency);
 
-        return DB::transaction(function () use ($investor, $amount, $transactionDate, $notes, $userId, $cols) {
+        return DB::transaction(function () use ($investor, $amount, $transactionDate, $notes, $userId, $cols, $periodicInventoryId) {
             $locked = Investor::where('id', $investor->id)->lockForUpdate()->firstOrFail();
 
             $capitalBefore = (float) $locked->{$cols['capital']};
@@ -218,6 +220,7 @@ class InvestorVaultService
 
             return InvestorTransaction::create([
                 'investor_id' => $locked->id,
+                'periodic_inventory_id' => $periodicInventoryId,
                 'reference_no' => $this->generateReference(),
                 'type' => 'profit_deposit',
                 'amount' => $amount,
@@ -230,6 +233,82 @@ class InvestorVaultService
                 'transaction_date' => $this->parseTransactionDate($transactionDate),
                 'created_by' => $userId ?? auth()->id(),
             ]);
+        });
+    }
+
+    /**
+     * Automatically distribute a periodic inventory's profit (inventory_profit) equally
+     * among all active shareholders at the time of inventory creation.
+     * Each shareholder's ledger note only displays their own profit and inventory title/date.
+     *
+     * @return array{distributed: bool, count: int, share: float}
+     */
+    public function distributeInventoryProfit(PeriodicInventory $inventory, ?int $userId = null): array
+    {
+        return DB::transaction(function () use ($inventory, $userId) {
+            $locked = PeriodicInventory::where('id', $inventory->id)->lockForUpdate()->firstOrFail();
+
+            $totalProfit = round((float) $locked->inventory_profit, 2);
+            if ($locked->profit_distributed || $totalProfit <= 0) {
+                return [
+                    'distributed' => false,
+                    'count' => (int) $locked->distributed_investors_count,
+                    'share' => (float) $locked->distributed_share_amount,
+                ];
+            }
+
+            $activeInvestors = Investor::where('status', 'active')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            $count = $activeInvestors->count();
+            if ($count === 0) {
+                return [
+                    'distributed' => false,
+                    'count' => 0,
+                    'share' => 0.0,
+                ];
+            }
+
+            $dateStr = $locked->inventory_date->format('Y-m-d');
+            $title = trim((string) ($locked->title ?: "جرد بتاريخ {$dateStr}"));
+            $note = str_contains($title, $dateStr)
+                ? "ربح {$title}"
+                : "ربح {$title} - بتاريخ {$dateStr}";
+
+            $totalUnits = (int) round($totalProfit * 100);
+            $baseUnit = intdiv($totalUnits, $count);
+            $remainderUnits = $totalUnits % $count;
+
+            foreach ($activeInvestors->values() as $idx => $investor) {
+                $share = ($baseUnit + ($idx < $remainderUnits ? 1 : 0)) / 100;
+                if ($share > 0) {
+                    $this->depositProfit(
+                        $investor,
+                        $share,
+                        $dateStr,
+                        $note,
+                        $userId,
+                        'IQD',
+                        $locked->id
+                    );
+                }
+            }
+
+            $averageShare = round($totalProfit / $count, 2);
+            $locked->update([
+                'profit_distributed' => true,
+                'distributed_at' => now(),
+                'distributed_investors_count' => $count,
+                'distributed_share_amount' => $averageShare,
+            ]);
+
+            return [
+                'distributed' => true,
+                'count' => $count,
+                'share' => $averageShare,
+            ];
         });
     }
 }

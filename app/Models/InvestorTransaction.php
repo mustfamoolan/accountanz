@@ -12,6 +12,7 @@ class InvestorTransaction extends Model
 
     protected $fillable = [
         'investor_id',
+        'periodic_inventory_id',
         'reference_no',
         'type',
         'amount',
@@ -45,6 +46,11 @@ class InvestorTransaction extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function periodicInventory(): BelongsTo
+    {
+        return $this->belongsTo(PeriodicInventory::class, 'periodic_inventory_id');
     }
 
     /**
