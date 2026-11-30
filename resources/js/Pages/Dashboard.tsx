@@ -171,7 +171,7 @@ export default function Dashboard({ metrics, recentTransactions = [] }: Props) {
                             <Link href="/investors">
                                 <Button size="sm" variant="outline" className="gap-1.5 text-xs h-9">
                                     <Users className="h-4 w-4 text-purple-600" />
-                                    <span>المستثمرون</span>
+                                    <span>أرصدة المساهمين</span>
                                 </Button>
                             </Link>
                         </>
@@ -266,7 +266,7 @@ export default function Dashboard({ metrics, recentTransactions = [] }: Props) {
                                     <Users className="h-5 w-5" />
                                 </div>
                                 <div>
-                                    <CardTitle className="text-sm font-bold">المستثمرون والأرباح</CardTitle>
+                                    <CardTitle className="text-sm font-bold">أرصدة المساهمين</CardTitle>
                                     <CardDescription className="text-xs">رؤوس الأموال ونسب الأرباح</CardDescription>
                                 </div>
                             </div>
@@ -274,7 +274,7 @@ export default function Dashboard({ metrics, recentTransactions = [] }: Props) {
                         <CardContent>
                             <Link href="/investors">
                                 <Button variant="outline" size="sm" className="w-full text-xs gap-1">
-                                    <span>سجلات المستثمرين</span>
+                                    <span>عرض أرصدة المساهمين</span>
                                     <ArrowUpRight className="h-3.5 w-3.5" />
                                 </Button>
                             </Link>

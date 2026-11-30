@@ -4,12 +4,9 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { PageProps } from '@/types';
 import {
     PageHeader,
-    StatCard,
-    StatGrid,
-    DataGrid,
-    Column,
     MoneyDisplay,
 } from '@/components/common';
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -24,13 +21,10 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import {
-    TrendingUp,
+    User,
     Users,
     PlusCircle,
     Edit3,
-    Wallet,
-    PiggyBank,
-    ArrowUpRight,
     Phone,
     Search,
     RotateCcw,
@@ -40,6 +34,7 @@ import {
     Filter,
     FileSpreadsheet,
     Printer,
+    StickyNote,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -215,220 +210,22 @@ export default function InvestorsIndex({
 
     const isCredit = (type: string) => type === 'deposit' || type === 'profit_deposit';
 
-    const columns: Column<Investor>[] = [
-        {
-            header: 'الكود',
-            accessorKey: 'code',
-            className: 'font-mono font-bold text-xs text-primary whitespace-nowrap',
-        },
-        {
-            header: 'اسم المستثمر',
-            cell: (inv) => (
-                <Link
-                    href={`/investors/${inv.id}`}
-                    className="font-semibold text-foreground hover:underline hover:text-primary transition-colors text-xs whitespace-nowrap"
-                >
-                    {inv.name}
-                </Link>
-            ),
-        },
-        {
-            header: 'رقم الهاتف',
-            cell: (inv) => (
-                <span className="text-xs font-mono text-muted-foreground whitespace-nowrap" dir="ltr">
-                    {inv.phone || '—'}
-                </span>
-            ),
-        },
-        {
-            header: 'رأس المال',
-            align: 'left',
-            cell: (inv) => (
-                <MoneyDisplay amount={inv.capital_balance} currency={inv.currency} size="sm" variant="purple" />
-            ),
-        },
-        {
-            header: 'الأرباح المتوفرة',
-            align: 'left',
-            cell: (inv) => (
-                <MoneyDisplay amount={inv.profit_balance} currency={inv.currency} size="sm" variant="emerald" />
-            ),
-        },
-        {
-            header: 'رصيد الخزنة الخاصة',
-            align: 'left',
-            cell: (inv) => {
-                const totalVault = Number(inv.capital_balance) + Number(inv.profit_balance);
-                return <MoneyDisplay amount={totalVault} currency={inv.currency} size="sm" variant="default" />;
-            },
-        },
-        {
-            header: 'ملاحظة',
-            cell: (inv) => (
-                <span className="text-xs text-muted-foreground max-w-[180px] block truncate" title={inv.notes || ''}>
-                    {inv.notes || '—'}
-                </span>
-            ),
-        },
-        {
-            header: 'الحركات',
-            align: 'center',
-            cell: (inv) => (
-                <Badge variant="outline" className="font-mono text-[10px]">
-                    {inv.transactions_count ?? 0}
-                </Badge>
-            ),
-        },
-        {
-            header: 'الحالة',
-            align: 'center',
-            cell: (inv) => (
-                <Badge
-                    variant={inv.status === 'active' ? 'default' : 'secondary'}
-                    className="text-[10px]"
-                >
-                    {inv.status === 'active' ? 'نشط' : 'متوقف'}
-                </Badge>
-            ),
-        },
-        {
-            header: 'الإجراءات',
-            align: 'center',
-            cell: (inv) => {
-                const canDelete = Number(inv.capital_balance) <= 0 && Number(inv.profit_balance) <= 0;
-                return (
-                    <div className="flex items-center justify-center gap-1">
-                        <Link href={`/investors/${inv.id}`}>
-                            <Button size="sm" variant="outline" className="h-7 text-xs gap-1">
-                                <Vault className="h-3 w-3" />
-                                <span>الخزنة الخاصة</span>
-                            </Button>
-                        </Link>
-                        <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => openEdit(inv)}
-                            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                            title="تعديل البيانات"
-                        >
-                            <Edit3 className="h-3.5 w-3.5" />
-                        </Button>
-                        {canDelete && (
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => handleDelete(inv)}
-                                className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                                title="حذف المستثمر"
-                            >
-                                <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                        )}
-                    </div>
-                );
-            },
-        },
-    ];
-
-    const renderMobileCard = (inv: Investor) => {
-        const totalVault = Number(inv.capital_balance) + Number(inv.profit_balance);
-        const canDelete = Number(inv.capital_balance) <= 0 && Number(inv.profit_balance) <= 0;
-
-        return (
-            <div className="space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-primary">{inv.code}</span>
-                        <Link
-                            href={`/investors/${inv.id}`}
-                            className="font-bold text-foreground hover:underline text-sm"
-                        >
-                            {inv.name}
-                        </Link>
-                    </div>
-                    <Badge
-                        variant={inv.status === 'active' ? 'default' : 'secondary'}
-                        className="text-[10px]"
-                    >
-                        {inv.status === 'active' ? 'نشط' : 'متوقف'}
-                    </Badge>
-                </div>
-
-                {inv.phone && (
-                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                        <Phone className="h-3 w-3" />
-                        <span className="font-mono" dir="ltr">{inv.phone}</span>
-                    </div>
-                )}
-
-                {inv.notes && (
-                    <p className="text-[11px] text-muted-foreground bg-muted/40 px-2 py-1 rounded">
-                        {inv.notes}
-                    </p>
-                )}
-
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div className="p-2 rounded-lg bg-purple-500/5 border border-purple-500/10">
-                        <div className="text-[10px] text-muted-foreground">رأس المال</div>
-                        <MoneyDisplay amount={inv.capital_balance} currency={inv.currency} size="sm" variant="purple" />
-                    </div>
-                    <div className="p-2 rounded-lg bg-emerald-500/5 border border-emerald-500/10">
-                        <div className="text-[10px] text-muted-foreground">الأرباح المتوفرة</div>
-                        <MoneyDisplay amount={inv.profit_balance} currency={inv.currency} size="sm" variant="emerald" />
-                    </div>
-                </div>
-
-                <div className="flex justify-between items-center text-xs pt-1 border-t border-border/50">
-                    <span className="text-muted-foreground">رصيد الخزنة الخاصة:</span>
-                    <MoneyDisplay amount={totalVault} currency={inv.currency} size="sm" variant="default" />
-                </div>
-
-                <div className="flex items-center gap-2 pt-1">
-                    <Link href={`/investors/${inv.id}`} className="flex-1">
-                        <Button size="sm" variant="outline" className="w-full text-xs h-8 gap-1">
-                            <Vault className="h-3.5 w-3.5" />
-                            <span>فتح الخزنة الخاصة ({inv.transactions_count ?? 0})</span>
-                        </Button>
-                    </Link>
-                    <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => openEdit(inv)}
-                        className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground shrink-0"
-                    >
-                        <Edit3 className="h-4 w-4" />
-                    </Button>
-                    {canDelete && (
-                        <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleDelete(inv)}
-                            className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive shrink-0"
-                        >
-                            <Trash2 className="h-4 w-4" />
-                        </Button>
-                    )}
-                </div>
-            </div>
-        );
-    };
-
     const hasActiveFilters = Boolean(
         filters?.search || filters?.from_date || filters?.to_date || filters?.type
     );
 
     return (
-        <AuthenticatedLayout header="المستثمرون وخزائنهم الخاصة" activeNav="investors">
-            <Head title="المستثمرون وخزائنهم الخاصة" />
+        <AuthenticatedLayout header="أرصدة المساهمين" activeNav="investors">
+            <Head title="أرصدة المساهمين" />
 
             <div className="space-y-6 print:hidden" dir="rtl">
                 <PageHeader
-                    title="المستثمرون والخزائن الخاصة"
-                    description="نظام مستقل للمستثمرين — كل مستثمر يمتلك خزنته الخاصة المنفصلة تماماً عن الخزنة الرئيسية"
+                    title="أرصدة المساهمين"
+                    description="متابعة أرصدة المساهمين وحساباتهم الخاصة المنفصلة عن الخزنة الرئيسية"
                     icon={Users}
                     badge={
                         <Badge variant="secondary" className="font-mono text-xs">
-                            {stats.investorsCount} مستثمر
+                            {investors.length} مساهم
                         </Badge>
                     }
                     actions={
@@ -456,45 +253,11 @@ export default function InvestorsIndex({
                             </Button>
                             <Button onClick={() => setCreateOpen(true)} className="gap-1.5 h-9 text-xs">
                                 <PlusCircle className="h-4 w-4" />
-                                <span>إضافة مستثمر جديد</span>
+                                <span>إضافة مساهم جديد</span>
                             </Button>
                         </div>
                     }
                 />
-
-                <StatGrid columns={4}>
-                    <StatCard
-                        title="إجمالي رؤوس أموال المستثمرين"
-                        value={stats.totalCapital}
-                        color="purple"
-                        icon={PiggyBank}
-                        description="مجموع إيداعات رؤوس الأموال النشطة"
-                    />
-
-                    <StatCard
-                        title="إجمالي أرباح المستثمرين"
-                        value={stats.totalProfits}
-                        color="emerald"
-                        icon={TrendingUp}
-                        description="الأرباح المتوفرة في خزائن المستثمرين"
-                    />
-
-                    <StatCard
-                        title="إجمالي أرصدة الخزائن الخاصة"
-                        value={stats.totalBalance}
-                        color="blue"
-                        icon={Wallet}
-                        description="رؤوس الأموال + الأرباح المتوفرة"
-                    />
-
-                    <StatCard
-                        title="إجمالي المسحوبات"
-                        value={stats.totalWithdrawn}
-                        color="amber"
-                        icon={ArrowUpRight}
-                        description="مجموع المبالغ المسحوبة تاريخياً"
-                    />
-                </StatGrid>
 
                 {/* Search & Period Filter Bar (applies to Excel/PDF export too) */}
                 <form
@@ -601,16 +364,182 @@ export default function InvestorsIndex({
                     )}
                 </form>
 
-                <DataGrid<Investor>
-                    title="قائمة المستثمرين وخزائنهم الخاصة"
-                    description="اضغط على (الخزنة الخاصة) للدخول إلى خزنة المستثمر وإجراء الإيداع والسحب وإيداع الأرباح مع سجل التتبع"
-                    icon={Users}
-                    columns={columns}
-                    data={investors}
-                    total={investors.length}
-                    renderMobileCard={renderMobileCard}
-                    emptyMessage="لا يوجد مستثمرون مسجلون حالياً. اضغط على 'إضافة مستثمر جديد' للبدء."
-                />
+                {/* Shareholder Cards Grid */}
+                {investors.length > 0 ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                        {investors.map((inv) => {
+                            const totalVault = Number(inv.capital_balance) + Number(inv.profit_balance);
+                            const canDelete =
+                                Number(inv.capital_balance) <= 0 && Number(inv.profit_balance) <= 0;
+
+                            return (
+                                <Card
+                                    key={inv.id}
+                                    className="flex flex-col justify-between shadow-xs hover:border-primary/40 hover:shadow-md transition-all"
+                                >
+                                    <CardHeader className="pb-3 space-y-2">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                                                    <User className="h-5 w-5" />
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <Link
+                                                        href={`/investors/${inv.id}`}
+                                                        className="font-bold text-base text-foreground hover:text-primary hover:underline block truncate"
+                                                    >
+                                                        {inv.name}
+                                                    </Link>
+                                                    <div className="flex items-center gap-1.5 mt-0.5">
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="font-mono text-[10px] font-bold text-primary"
+                                                        >
+                                                            {inv.code}
+                                                        </Badge>
+                                                        <Badge
+                                                            variant={inv.status === 'active' ? 'default' : 'secondary'}
+                                                            className="text-[10px]"
+                                                        >
+                                                            {inv.status === 'active' ? 'نشط' : 'متوقف'}
+                                                        </Badge>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex items-center gap-1 shrink-0">
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    onClick={() => openEdit(inv)}
+                                                    className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                                                    title="تعديل البيانات"
+                                                >
+                                                    <Edit3 className="h-3.5 w-3.5" />
+                                                </Button>
+                                                {canDelete && (
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        onClick={() => handleDelete(inv)}
+                                                        className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                                                        title="حذف المساهم"
+                                                    >
+                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {(inv.phone || inv.notes) && (
+                                            <div className="space-y-1 pt-1">
+                                                {inv.phone && (
+                                                    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                                        <Phone className="h-3 w-3 text-primary/70 shrink-0" />
+                                                        <span className="font-mono" dir="ltr">
+                                                            {inv.phone}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                                {inv.notes && (
+                                                    <div className="flex items-start gap-1.5 text-[11px] text-muted-foreground bg-muted/40 px-2.5 py-1.5 rounded-md">
+                                                        <StickyNote className="h-3 w-3 text-amber-600 mt-0.5 shrink-0" />
+                                                        <span className="line-clamp-2">{inv.notes}</span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </CardHeader>
+
+                                    <CardContent className="space-y-3 pt-0">
+                                        <div className="p-3 rounded-lg bg-primary/5 border border-primary/15 flex items-center justify-between">
+                                            <span className="text-xs font-semibold text-muted-foreground">
+                                                رصيد الخزنة الخاصة
+                                            </span>
+                                            <MoneyDisplay
+                                                amount={totalVault}
+                                                currency={inv.currency}
+                                                size="md"
+                                                variant="default"
+                                            />
+                                        </div>
+
+                                        <div className="grid grid-cols-2 gap-2.5">
+                                            <div className="p-2.5 rounded-lg bg-purple-500/5 border border-purple-500/15">
+                                                <div className="text-[11px] text-muted-foreground mb-0.5">
+                                                    رأس المال
+                                                </div>
+                                                <MoneyDisplay
+                                                    amount={inv.capital_balance}
+                                                    currency={inv.currency}
+                                                    size="sm"
+                                                    variant="purple"
+                                                />
+                                            </div>
+
+                                            <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/15">
+                                                <div className="text-[11px] text-muted-foreground mb-0.5">
+                                                    الأرباح المتوفرة
+                                                </div>
+                                                <MoneyDisplay
+                                                    amount={inv.profit_balance}
+                                                    currency={inv.currency}
+                                                    size="sm"
+                                                    variant="emerald"
+                                                />
+                                            </div>
+                                        </div>
+                                    </CardContent>
+
+                                    <CardFooter className="pt-0">
+                                        <Link href={`/investors/${inv.id}`} className="w-full">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="w-full h-9 text-xs gap-1.5 font-semibold"
+                                            >
+                                                <Vault className="h-4 w-4 text-primary" />
+                                                <span>فتح الخزنة الخاصة</span>
+                                                <Badge variant="secondary" className="font-mono text-[10px] mr-1">
+                                                    {inv.transactions_count ?? 0}
+                                                </Badge>
+                                            </Button>
+                                        </Link>
+                                    </CardFooter>
+                                </Card>
+                            );
+                        })}
+                    </div>
+                ) : (
+                    <Card className="p-10 text-center border-dashed">
+                        <div className="flex flex-col items-center gap-3 max-w-md mx-auto">
+                            <div className="h-12 w-12 rounded-full bg-muted flex items-center justify-center text-muted-foreground">
+                                <Users className="h-6 w-6" />
+                            </div>
+                            <div className="space-y-1">
+                                <h3 className="font-bold text-sm text-foreground">
+                                    لا توجد حسابات مساهمين مطابقة
+                                </h3>
+                                <p className="text-xs text-muted-foreground">
+                                    لا يوجد مساهمون مسجلون حالياً أو لا توجد نتائج مطابقة للبحث. اضغط على
+                                    &quot;إضافة مساهم جديد&quot; للبدء.
+                                </p>
+                            </div>
+                            <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => setCreateOpen(true)}
+                                className="gap-1.5 text-xs"
+                            >
+                                <PlusCircle className="h-4 w-4" />
+                                <span>إضافة مساهم جديد</span>
+                            </Button>
+                        </div>
+                    </Card>
+                )}
             </div>
 
             {/* ===================================================================== */}
@@ -620,9 +549,9 @@ export default function InvestorsIndex({
                 <div className="border-b-2 border-slate-900 pb-3 mb-4">
                     <div className="flex justify-between items-start">
                         <div className="text-right">
-                            <h1 className="text-xl font-black text-slate-900">التقرير الشامل لسجل المستثمرين</h1>
+                            <h1 className="text-xl font-black text-slate-900">كشف أرصدة المساهمين</h1>
                             <p className="text-xs font-semibold text-slate-700 mt-0.5">
-                                أرصدة المستثمرين وسجل الحركات المالية المنفصلة
+                                أرصدة المساهمين وسجل الحركات المالية المنفصلة
                             </p>
                         </div>
                         <div className="text-center bg-slate-100 border border-slate-700 px-4 py-2 rounded">

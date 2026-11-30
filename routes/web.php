@@ -67,6 +67,7 @@ Route::middleware('auth')->group(function () {
 
     // The Vault (الخزنة) - Strictly Independent
     Route::get('/treasury', [TreasuryController::class, 'index'])->name('treasury.index');
+    Route::get('/treasury/export-excel', [TreasuryController::class, 'exportExcel'])->name('treasury.export-excel');
     Route::post('/treasury/deposit', [TreasuryController::class, 'deposit'])->name('treasury.deposit');
     Route::post('/treasury/withdraw', [TreasuryController::class, 'withdraw'])->name('treasury.withdraw');
 

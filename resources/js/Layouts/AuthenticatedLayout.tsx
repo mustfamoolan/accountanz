@@ -98,7 +98,7 @@ export default function AuthenticatedLayout({ children, header, activeNav = 'das
         },
         {
             key: 'investors',
-            label: 'المستثمرون ورؤوس الأموال',
+            label: 'أرصدة المساهمين',
             href: '/investors',
             icon: TrendingUp,
             roles: ['admin', 'accountant', 'investor'],

@@ -34,6 +34,9 @@ import {
     RotateCcw,
     TrendingDown,
     TrendingUp,
+    FileSpreadsheet,
+    Printer,
+    Search,
 } from 'lucide-react';
 
 interface VaultAccount {
@@ -53,7 +56,8 @@ interface Transaction {
     balance_after: number;
     description: string;
     transaction_date: string;
-    creator?: { name: string };
+    created_at?: string | null;
+    creator?: { name: string } | null;
 }
 
 interface Props {
@@ -64,10 +68,13 @@ interface Props {
         links: any[];
         total: number;
     };
+    allTransactions?: Transaction[];
     filters: {
         from_date?: string;
         to_date?: string;
         currency?: string;
+        type?: string;
+        search?: string;
     };
     stats: {
         balanceIqd: number;
@@ -76,6 +83,7 @@ interface Props {
         totalDepositsUsd: number;
         totalWithdrawalsIqd: number;
         totalWithdrawalsUsd: number;
+        transactionsCount?: number;
     };
 }
 
@@ -83,6 +91,7 @@ export default function TreasuryIndex({
     vaultIqd,
     vaultUsd,
     transactions,
+    allTransactions = [],
     filters,
     stats,
 }: Props) {
@@ -90,18 +99,25 @@ export default function TreasuryIndex({
     const [depositOpen, setDepositOpen] = useState(false);
     const [withdrawOpen, setWithdrawOpen] = useState(false);
 
-    // Filter states (Date range only)
+    // Filter states
     const [fromDate, setFromDate] = useState(filters.from_date || '');
     const [toDate, setToDate] = useState(filters.to_date || '');
     const [currencyFilter, setCurrencyFilter] = useState(filters.currency || '');
+    const [typeFilter, setTypeFilter] = useState(filters.type || '');
+    const [searchFilter, setSearchFilter] = useState(filters.search || '');
 
-    const applyFilter = (newCurrency = currencyFilter) => {
+    const applyFilter = (
+        nextCurrency = currencyFilter,
+        nextType = typeFilter
+    ) => {
         router.get(
             '/treasury',
             {
                 from_date: fromDate || undefined,
                 to_date: toDate || undefined,
-                currency: newCurrency || undefined,
+                currency: nextCurrency || undefined,
+                type: nextType || undefined,
+                search: searchFilter.trim() || undefined,
             },
             {
                 preserveState: true,
@@ -114,14 +130,34 @@ export default function TreasuryIndex({
         setFromDate('');
         setToDate('');
         setCurrencyFilter('');
+        setTypeFilter('');
+        setSearchFilter('');
         router.get('/treasury', {}, { preserveState: true, preserveScroll: true });
     };
 
     const handleCurrencyTabChange = (c: string) => {
         const next = currencyFilter === c ? '' : c;
         setCurrencyFilter(next);
-        applyFilter(next);
+        applyFilter(next, typeFilter);
     };
+
+    const buildExportExcelUrl = () => {
+        const params = new URLSearchParams();
+        if (fromDate) params.set('from_date', fromDate);
+        if (toDate) params.set('to_date', toDate);
+        if (currencyFilter) params.set('currency', currencyFilter);
+        if (typeFilter) params.set('type', typeFilter);
+        if (searchFilter.trim()) params.set('search', searchFilter.trim());
+        const qs = params.toString();
+        return `/treasury/export-excel${qs ? `?${qs}` : ''}`;
+    };
+
+    const handleExportPdf = () => {
+        window.print();
+    };
+
+    const printRows = allTransactions.length > 0 ? allTransactions : transactions.data;
+    const hasActiveFilters = Boolean(fromDate || toDate || currencyFilter || typeFilter || searchFilter.trim());
 
     // Deposit Form
     const depositForm = useForm({
@@ -290,7 +326,7 @@ export default function TreasuryIndex({
         <AuthenticatedLayout header="الخزنة" activeNav="treasury">
             <Head title="الخزنة المركزية - دينار ودولار" />
 
-            <div className="space-y-6" dir="rtl">
+            <div className="space-y-6 print:hidden" dir="rtl">
                 {/* 1. Header with direct actions */}
                 <PageHeader
                     title="الخزنة"
@@ -359,53 +395,120 @@ export default function TreasuryIndex({
                     />
                 </StatGrid>
 
-                {/* 3. Date Range Filter Only */}
+                {/* 3. Filter Bar & Export Actions */}
                 <div className="rounded-xl border border-border/80 bg-card p-4 shadow-2xs space-y-3">
                     <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                         <div className="flex items-center gap-2">
                             <Filter className="h-4 w-4 text-muted-foreground" />
-                            <span className="text-xs font-bold text-foreground">فلتر حركات الخزنة حسب التاريخ:</span>
+                            <span className="text-xs font-bold text-foreground">فلترة وتصدير كشف حركات الخزنة:</span>
                         </div>
 
-                        {/* Quick currency tabs */}
-                        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg">
-                            <button
-                                type="button"
-                                onClick={() => handleCurrencyTabChange('')}
-                                className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
-                                    currencyFilter === ''
-                                        ? 'bg-background font-bold text-foreground shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground'
-                                }`}
-                            >
-                                كل العملات
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => handleCurrencyTabChange('IQD')}
-                                className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
-                                    currencyFilter === 'IQD'
-                                        ? 'bg-emerald-500 text-white font-bold shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground'
-                                }`}
-                            >
-                                دينار عراقي (IQD)
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => handleCurrencyTabChange('USD')}
-                                className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
-                                    currencyFilter === 'USD'
-                                        ? 'bg-blue-600 text-white font-bold shadow-xs'
-                                        : 'text-muted-foreground hover:text-foreground'
-                                }`}
-                            >
-                                دولار أمريكي (USD)
-                            </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {/* Quick currency tabs */}
+                            <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg">
+                                <button
+                                    type="button"
+                                    onClick={() => handleCurrencyTabChange('')}
+                                    className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
+                                        currencyFilter === ''
+                                            ? 'bg-background font-bold text-foreground shadow-xs'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    }`}
+                                >
+                                    كل العملات
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleCurrencyTabChange('IQD')}
+                                    className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
+                                        currencyFilter === 'IQD'
+                                            ? 'bg-emerald-500 text-white font-bold shadow-xs'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    }`}
+                                >
+                                    دينار عراقي (IQD)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleCurrencyTabChange('USD')}
+                                    className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
+                                        currencyFilter === 'USD'
+                                            ? 'bg-blue-600 text-white font-bold shadow-xs'
+                                            : 'text-muted-foreground hover:text-foreground'
+                                    }`}
+                                >
+                                    دولار أمريكي (USD)
+                                </button>
+                            </div>
+
+                            {/* Export Excel & PDF buttons (respecting active filters) */}
+                            <div className="flex items-center gap-2">
+                                <a href={buildExportExcelUrl()}>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-8 text-xs gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300"
+                                    >
+                                        <FileSpreadsheet className="h-3.5 w-3.5" />
+                                        <span>تصدير Excel</span>
+                                    </Button>
+                                </a>
+
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={handleExportPdf}
+                                    className="h-8 text-xs gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300"
+                                >
+                                    <Printer className="h-3.5 w-3.5" />
+                                    <span>تصدير PDF / طباعة</span>
+                                </Button>
+                            </div>
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 items-end pt-1">
+                    <form
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            applyFilter();
+                        }}
+                        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end pt-1"
+                    >
+                        <div className="space-y-1.5 lg:col-span-2">
+                            <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
+                                <Search className="h-3.5 w-3.5" />
+                                <span>بحث (رقم الحركة أو البيان)</span>
+                            </Label>
+                            <Input
+                                type="text"
+                                placeholder="ابحث برقم الحركة أو التفاصيل..."
+                                value={searchFilter}
+                                onChange={(e) => setSearchFilter(e.target.value)}
+                                className="h-9 text-xs"
+                            />
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
+                                <Filter className="h-3.5 w-3.5" />
+                                <span>نوع العملية</span>
+                            </Label>
+                            <select
+                                className="w-full h-9 text-xs rounded-md border border-input bg-background px-2.5"
+                                value={typeFilter}
+                                onChange={(e) => {
+                                    setTypeFilter(e.target.value);
+                                    applyFilter(currencyFilter, e.target.value);
+                                }}
+                            >
+                                <option value="">كل العمليات</option>
+                                <option value="deposit">إيداع</option>
+                                <option value="withdrawal">سحب</option>
+                            </select>
+                        </div>
+
                         <div className="space-y-1.5">
                             <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
                                 <Calendar className="h-3.5 w-3.5" />
@@ -415,7 +518,8 @@ export default function TreasuryIndex({
                                 type="date"
                                 value={fromDate}
                                 onChange={(e) => setFromDate(e.target.value)}
-                                className="h-9 text-xs"
+                                className="h-9 text-xs font-mono"
+                                dir="ltr"
                             />
                         </div>
 
@@ -428,41 +532,42 @@ export default function TreasuryIndex({
                                 type="date"
                                 value={toDate}
                                 onChange={(e) => setToDate(e.target.value)}
-                                className="h-9 text-xs"
+                                className="h-9 text-xs font-mono"
+                                dir="ltr"
                             />
                         </div>
 
-                        <div className="flex items-center gap-2 sm:col-span-2">
+                        <div className="flex items-center gap-2">
                             <Button
-                                type="button"
+                                type="submit"
                                 size="sm"
-                                onClick={() => applyFilter()}
                                 className="h-9 px-4 text-xs gap-1.5 flex-1"
                             >
                                 <Filter className="h-3.5 w-3.5" />
-                                <span>تطبيق الفلتر</span>
+                                <span>تطبيق</span>
                             </Button>
 
-                            {(fromDate || toDate || currencyFilter) && (
+                            {hasActiveFilters && (
                                 <Button
                                     type="button"
                                     variant="outline"
                                     size="sm"
                                     onClick={resetFilter}
                                     className="h-9 px-3 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                                    title="مسح الفلتر"
                                 >
                                     <RotateCcw className="h-3.5 w-3.5" />
-                                    <span>مسح الفلتر</span>
+                                    <span>مسح</span>
                                 </Button>
                             )}
                         </div>
-                    </div>
+                    </form>
                 </div>
 
                 {/* 4. DataGrid of Vault Transactions */}
                 <DataGrid<Transaction>
                     title="سجل حركات الخزنة"
-                    description={`إجمالي العمليات المسجلة: ${transactions.total} حركة نقدية`}
+                    description={`إجمالي العمليات المطابقة للفلتر: ${transactions.total} حركة نقدية`}
                     icon={Wallet}
                     columns={columns}
                     data={transactions.data}
@@ -470,6 +575,135 @@ export default function TreasuryIndex({
                     renderMobileCard={renderMobileCard}
                     emptyMessage="لا توجد حركات مسجلة في الخزنة ضمن الفترة المحددة."
                 />
+            </div>
+
+            {/* ===================================================================== */}
+            {/* Official Printable / PDF Statement for Central Vault                  */}
+            {/* ===================================================================== */}
+            <div className="hidden print:block text-black bg-white w-full text-xs" dir="rtl">
+                <div className="border-b-2 border-slate-900 pb-3 mb-4">
+                    <div className="flex justify-between items-start gap-4">
+                        <div className="text-right">
+                            <h1 className="text-xl font-black text-slate-900">كشف حساب الخزنة المركزية</h1>
+                            <p className="text-xs font-semibold text-slate-700 mt-0.5">
+                                العملة: {filters?.currency === 'IQD' ? 'دينار عراقي (IQD)' : filters?.currency === 'USD' ? 'دولار أمريكي (USD)' : 'كافة العملات (IQD & USD)'}
+                                {' | '}
+                                نوع العملية: {filters?.type === 'deposit' ? 'إيداع فقط' : filters?.type === 'withdrawal' ? 'سحب فقط' : 'كل العمليات'}
+                            </p>
+                            {filters?.search && (
+                                <p className="text-[11px] text-slate-600 mt-0.5">بحث: {filters.search}</p>
+                            )}
+                        </div>
+
+                        <div className="text-center bg-slate-100 border border-slate-700 px-4 py-2 rounded">
+                            <div className="font-bold text-slate-900">الفترة المحددة</div>
+                            <div className="font-mono text-[11px] text-slate-700 mt-0.5">
+                                {filters?.from_date || filters?.to_date
+                                    ? `من ${filters.from_date || 'البداية'} إلى ${filters.to_date || 'الآن'}`
+                                    : 'كافة السجلات'}
+                            </div>
+                        </div>
+
+                        <div className="text-left font-mono text-[11px] text-slate-600">
+                            <div>تاريخ الطباعة: {new Date().toLocaleDateString('ar-IQ')}</div>
+                            <div>عدد الحركات: {printRows.length}</div>
+                        </div>
+                    </div>
+
+                    <table className="w-full mt-3 border-collapse border border-slate-700 text-xs">
+                        <tbody>
+                            {(filters?.currency === '' || !filters?.currency || filters?.currency === 'IQD') && (
+                                <tr>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">رصيد الخزنة الحالي (دينار):</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-black" dir="ltr">
+                                        {Number(stats.balanceIqd).toLocaleString()} IQD
+                                    </td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-emerald-50">إيداعات الفترة (دينار):</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-bold text-emerald-900" dir="ltr">
+                                        {Number(stats.totalDepositsIqd).toLocaleString()} IQD
+                                    </td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-rose-50">سحوبات الفترة (دينار):</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-bold text-rose-900" dir="ltr">
+                                        {Number(stats.totalWithdrawalsIqd).toLocaleString()} IQD
+                                    </td>
+                                </tr>
+                            )}
+                            {(filters?.currency === '' || !filters?.currency || filters?.currency === 'USD') && (
+                                <tr>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">رصيد الخزنة الحالي (دولار):</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-black" dir="ltr">
+                                        {Number(stats.balanceUsd).toLocaleString()} USD
+                                    </td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-emerald-50">إيداعات الفترة (دولار):</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-bold text-emerald-900" dir="ltr">
+                                        {Number(stats.totalDepositsUsd).toLocaleString()} USD
+                                    </td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-rose-50">سحوبات الفترة (دولار):</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-bold text-rose-900" dir="ltr">
+                                        {Number(stats.totalWithdrawalsUsd).toLocaleString()} USD
+                                    </td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+
+                <table className="w-full border-collapse border border-slate-700 text-[10px] text-right">
+                    <thead>
+                        <tr className="bg-slate-200 border border-slate-700 font-bold text-slate-900 text-center">
+                            <th className="border border-slate-700 p-1.5 w-8">#</th>
+                            <th className="border border-slate-700 p-1.5">رقم الحركة</th>
+                            <th className="border border-slate-700 p-1.5">نوع العملية</th>
+                            <th className="border border-slate-700 p-1.5">المبلغ</th>
+                            <th className="border border-slate-700 p-1.5">الرصيد قبل</th>
+                            <th className="border border-slate-700 p-1.5">الرصيد بعد</th>
+                            <th className="border border-slate-700 p-1.5">التفاصيل والبيان</th>
+                            <th className="border border-slate-700 p-1.5">تاريخ العملية</th>
+                            <th className="border border-slate-700 p-1.5">المسؤول</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {printRows.map((tx, idx) => {
+                            const isDeposit = tx.type === 'deposit';
+                            return (
+                                <tr key={tx.id} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                                    <td className="border border-slate-700 p-1 text-center font-mono">{idx + 1}</td>
+                                    <td className="border border-slate-700 p-1 font-mono">{tx.reference_no}</td>
+                                    <td className="border border-slate-700 p-1 text-center font-semibold">
+                                        {isDeposit ? 'إيداع' : 'سحب'}
+                                    </td>
+                                    <td
+                                        className={`border border-slate-700 p-1 font-mono font-bold text-left ${
+                                            isDeposit ? 'text-emerald-800' : 'text-rose-800'
+                                        }`}
+                                        dir="ltr"
+                                    >
+                                        {isDeposit ? '+' : '-'}
+                                        {Number(tx.amount).toLocaleString()} {tx.currency}
+                                    </td>
+                                    <td className="border border-slate-700 p-1 font-mono text-left" dir="ltr">
+                                        {Number(tx.balance_before).toLocaleString()} {tx.currency}
+                                    </td>
+                                    <td className="border border-slate-700 p-1 font-mono text-left font-bold" dir="ltr">
+                                        {Number(tx.balance_after).toLocaleString()} {tx.currency}
+                                    </td>
+                                    <td className="border border-slate-700 p-1">{tx.description || '—'}</td>
+                                    <td className="border border-slate-700 p-1 font-mono text-center" dir="ltr">
+                                        {new Date(tx.transaction_date).toLocaleDateString('ar-IQ')}
+                                    </td>
+                                    <td className="border border-slate-700 p-1 text-center">{tx.creator?.name || 'النظام'}</td>
+                                </tr>
+                            );
+                        })}
+                        {printRows.length === 0 && (
+                            <tr>
+                                <td colSpan={9} className="border border-slate-700 p-3 text-center text-slate-500">
+                                    لا توجد حركات مسجلة ضمن الفترة المحددة.
+                                </td>
+                            </tr>
+                        )}
+                    </tbody>
+                </table>
             </div>
 
             {/* ================= MODAL: DEPOSIT ================= */}
