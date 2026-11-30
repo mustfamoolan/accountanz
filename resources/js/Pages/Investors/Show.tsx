@@ -28,9 +28,7 @@ import {
 import {
     User,
     ArrowLeft,
-    PiggyBank,
     TrendingUp,
-    Wallet,
     ArrowUpRight,
     ArrowDownLeft,
     FileText,
@@ -44,6 +42,8 @@ import {
     StickyNote,
     FileSpreadsheet,
     Printer,
+    Coins,
+    DollarSign,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -55,8 +55,12 @@ interface Investor {
     currency: 'IQD' | 'USD' | string;
     capital_balance: number | string;
     profit_balance: number | string;
+    capital_balance_usd?: number | string;
+    profit_balance_usd?: number | string;
     total_withdrawn_capital: number | string;
     total_withdrawn_profits: number | string;
+    total_withdrawn_capital_usd?: number | string;
+    total_withdrawn_profits_usd?: number | string;
     status: 'active' | 'inactive' | string;
     notes?: string | null;
     created_at?: string;
@@ -83,6 +87,12 @@ interface PeriodSummary {
     totalDeposits: number;
     totalProfitDeposits: number;
     totalWithdrawals: number;
+    totalDepositsIqd?: number;
+    totalDepositsUsd?: number;
+    totalProfitDepositsIqd?: number;
+    totalProfitDepositsUsd?: number;
+    totalWithdrawalsIqd?: number;
+    totalWithdrawalsUsd?: number;
     transactionsCount: number;
 }
 
@@ -98,6 +108,7 @@ interface Props {
         from_date?: string;
         to_date?: string;
         type?: string;
+        currency?: string;
     };
     periodStats?: PeriodSummary;
     vaultStats: PeriodSummary;
@@ -123,6 +134,7 @@ export default function InvestorShow({
     const [fromDate, setFromDate] = useState(filters?.from_date || '');
     const [toDate, setToDate] = useState(filters?.to_date || '');
     const [typeFilter, setTypeFilter] = useState(filters?.type || '');
+    const [currencyFilter, setCurrencyFilter] = useState(filters?.currency || '');
 
     useEffect(() => {
         if (flash?.success) toast.success(flash.success);
@@ -131,22 +143,41 @@ export default function InvestorShow({
 
     const capitalBalance = Number(investor.capital_balance || 0);
     const profitBalance = Number(investor.profit_balance || 0);
-    const totalVaultBalance = capitalBalance + profitBalance;
-    const totalWithdrawn =
+    const totalVaultBalanceIqd = capitalBalance + profitBalance;
+
+    const capitalBalanceUsd = Number(investor.capital_balance_usd || 0);
+    const profitBalanceUsd = Number(investor.profit_balance_usd || 0);
+    const totalVaultBalanceUsd = capitalBalanceUsd + profitBalanceUsd;
+
+    const totalAnyBalance = totalVaultBalanceIqd + totalVaultBalanceUsd;
+
+    const totalWithdrawnIqd =
         Number(investor.total_withdrawn_capital || 0) + Number(investor.total_withdrawn_profits || 0);
+    const totalWithdrawnUsd =
+        Number(investor.total_withdrawn_capital_usd || 0) + Number(investor.total_withdrawn_profits_usd || 0);
 
     // 1. Deposit form
     const depositForm = useForm({
+        currency: 'IQD' as 'IQD' | 'USD',
         amount: '',
         transaction_date: today,
         notes: '',
     });
 
     // 2. Withdraw form
+    const defaultWithdrawCurrency: 'IQD' | 'USD' =
+        totalVaultBalanceIqd <= 0 && totalVaultBalanceUsd > 0 ? 'USD' : 'IQD';
     const defaultWithdrawSource: 'capital' | 'profit' =
-        profitBalance > 0 && capitalBalance <= 0 ? 'profit' : 'capital';
+        defaultWithdrawCurrency === 'USD'
+            ? profitBalanceUsd > 0 && capitalBalanceUsd <= 0
+                ? 'profit'
+                : 'capital'
+            : profitBalance > 0 && capitalBalance <= 0
+              ? 'profit'
+              : 'capital';
 
     const withdrawForm = useForm({
+        currency: defaultWithdrawCurrency,
         amount: '',
         withdraw_from: defaultWithdrawSource as 'capital' | 'profit',
         transaction_date: today,
@@ -155,6 +186,7 @@ export default function InvestorShow({
 
     // 3. Deposit Profit form
     const depositProfitForm = useForm({
+        currency: 'IQD' as 'IQD' | 'USD',
         amount: '',
         transaction_date: today,
         notes: '',
@@ -169,15 +201,44 @@ export default function InvestorShow({
     });
 
     const openWithdrawModal = () => {
-        const preferred: 'capital' | 'profit' =
-            capitalBalance > 0 ? 'capital' : profitBalance > 0 ? 'profit' : 'capital';
+        const preferredCurrency: 'IQD' | 'USD' =
+            totalVaultBalanceIqd > 0 ? 'IQD' : totalVaultBalanceUsd > 0 ? 'USD' : 'IQD';
+        const cap = preferredCurrency === 'USD' ? capitalBalanceUsd : capitalBalance;
+        const prof = preferredCurrency === 'USD' ? profitBalanceUsd : profitBalance;
+        const preferredSource: 'capital' | 'profit' =
+            cap > 0 ? 'capital' : prof > 0 ? 'profit' : 'capital';
+
         withdrawForm.setData({
+            currency: preferredCurrency,
             amount: '',
-            withdraw_from: preferred,
+            withdraw_from: preferredSource,
             transaction_date: today,
             notes: '',
         });
         setWithdrawOpen(true);
+    };
+
+    const handleWithdrawCurrencyChange = (nextCurrency: 'IQD' | 'USD') => {
+        const cap = nextCurrency === 'USD' ? capitalBalanceUsd : capitalBalance;
+        const prof = nextCurrency === 'USD' ? profitBalanceUsd : profitBalance;
+        const nextSource: 'capital' | 'profit' =
+            withdrawForm.data.withdraw_from === 'profit'
+                ? prof > 0
+                    ? 'profit'
+                    : cap > 0
+                      ? 'capital'
+                      : 'profit'
+                : cap > 0
+                  ? 'capital'
+                  : prof > 0
+                    ? 'profit'
+                    : 'capital';
+
+        withdrawForm.setData({
+            ...withdrawForm.data,
+            currency: nextCurrency,
+            withdraw_from: nextSource,
+        });
     };
 
     const handleDeposit: FormEventHandler = (e) => {
@@ -185,7 +246,7 @@ export default function InvestorShow({
         depositForm.post(`/investors/${investor.id}/deposit`, {
             onSuccess: () => {
                 setDepositOpen(false);
-                depositForm.setData({ amount: '', transaction_date: today, notes: '' });
+                depositForm.setData({ currency: depositForm.data.currency, amount: '', transaction_date: today, notes: '' });
             },
         });
     };
@@ -196,6 +257,7 @@ export default function InvestorShow({
             onSuccess: () => {
                 setWithdrawOpen(false);
                 withdrawForm.setData({
+                    currency: withdrawForm.data.currency,
                     amount: '',
                     withdraw_from: defaultWithdrawSource,
                     transaction_date: today,
@@ -210,7 +272,7 @@ export default function InvestorShow({
         depositProfitForm.post(`/investors/${investor.id}/deposit-profit`, {
             onSuccess: () => {
                 setDepositProfitOpen(false);
-                depositProfitForm.setData({ amount: '', transaction_date: today, notes: '' });
+                depositProfitForm.setData({ currency: depositProfitForm.data.currency, amount: '', transaction_date: today, notes: '' });
             },
         });
     };
@@ -222,13 +284,14 @@ export default function InvestorShow({
         });
     };
 
-    const applyFilters = (nextType = typeFilter) => {
+    const applyFilters = (nextType = typeFilter, nextCurrency = currencyFilter) => {
         router.get(
             `/investors/${investor.id}`,
             {
                 from_date: fromDate || undefined,
                 to_date: toDate || undefined,
                 type: nextType || undefined,
+                currency: nextCurrency || undefined,
             },
             { preserveState: true, preserveScroll: true }
         );
@@ -238,6 +301,7 @@ export default function InvestorShow({
         setFromDate('');
         setToDate('');
         setTypeFilter('');
+        setCurrencyFilter('');
         router.get(`/investors/${investor.id}`, {}, { preserveState: true, preserveScroll: true });
     };
 
@@ -246,6 +310,7 @@ export default function InvestorShow({
         if (fromDate) params.set('from_date', fromDate);
         if (toDate) params.set('to_date', toDate);
         if (typeFilter) params.set('type', typeFilter);
+        if (currencyFilter) params.set('currency', currencyFilter);
         const qs = params.toString();
         return `/investors/${investor.id}/export-excel${qs ? `?${qs}` : ''}`;
     };
@@ -384,21 +449,25 @@ export default function InvestorShow({
         );
     };
 
+    const activeCapitalBalance =
+        withdrawForm.data.currency === 'USD' ? capitalBalanceUsd : capitalBalance;
+    const activeProfitBalance =
+        withdrawForm.data.currency === 'USD' ? profitBalanceUsd : profitBalance;
     const availableForWithdraw =
-        withdrawForm.data.withdraw_from === 'profit' ? profitBalance : capitalBalance;
+        withdrawForm.data.withdraw_from === 'profit' ? activeProfitBalance : activeCapitalBalance;
 
     const printRows = allTransactions.length > 0 ? allTransactions : transactions.data;
     const activePeriodStats = periodStats ?? vaultStats;
 
     return (
-        <AuthenticatedLayout header={`خزنة المستثمر: ${investor.name}`} activeNav="investors">
-            <Head title={`خزنة المستثمر: ${investor.name}`} />
+        <AuthenticatedLayout header={`خزنة المساهم: ${investor.name}`} activeNav="investors">
+            <Head title={`خزنة المساهم: ${investor.name}`} />
 
             <div className="space-y-6 print:hidden" dir="rtl">
                 {/* 1. Header */}
                 <PageHeader
                     title={investor.name}
-                    description={`خزنة خاصة منفصلة تماماً عن الخزنة الرئيسية • العملة: ${investor.currency}${
+                    description={`خزنة خاصة منفصلة تدعم الدينار (IQD) والدولار (USD)${
                         investor.phone ? ` • الهاتف: ${investor.phone}` : ''
                     }`}
                     icon={User}
@@ -429,7 +498,7 @@ export default function InvestorShow({
                             <Button
                                 size="sm"
                                 onClick={openWithdrawModal}
-                                disabled={totalVaultBalance <= 0}
+                                disabled={totalAnyBalance <= 0}
                                 className="gap-1.5 text-xs h-9 bg-rose-600 hover:bg-rose-700 text-white"
                             >
                                 <ArrowUpRight className="h-4 w-4" />
@@ -497,38 +566,51 @@ export default function InvestorShow({
                     </Card>
                 )}
 
-                {/* 2. Private Vault Balances */}
-                <StatGrid columns={4}>
+                {/* 2. Dual-Currency Private Vault StatCards */}
+                <StatGrid columns={5}>
                     <StatCard
-                        title="إجمالي رصيد الخزنة الخاصة"
-                        value={totalVaultBalance}
-                        color="blue"
-                        icon={Wallet}
-                        description={`إجمالي الرصيد المتاح (${investor.currency})`}
-                    />
-
-                    <StatCard
-                        title="رصيد رأس المال (الإيداعات)"
-                        value={capitalBalance}
-                        color="purple"
-                        icon={PiggyBank}
-                        description={`مجموع الإيداعات: ${vaultStats.totalDeposits.toLocaleString()}`}
-                    />
-
-                    <StatCard
-                        title="رصيد الأرباح المتوفرة"
-                        value={profitBalance}
+                        title="رصيد الدينار (IQD)"
+                        value={totalVaultBalanceIqd}
+                        currency="د.ع"
                         color="emerald"
-                        icon={TrendingUp}
-                        description={`مجموع أرباح مودعة: ${vaultStats.totalProfitDeposits.toLocaleString()}`}
+                        icon={Coins}
+                        description={`رأس مال: ${capitalBalance.toLocaleString()} | أرباح: ${profitBalance.toLocaleString()}`}
                     />
 
                     <StatCard
-                        title="إجمالي المسحوبات"
-                        value={totalWithdrawn}
+                        title="رصيد الدولار (USD)"
+                        value={totalVaultBalanceUsd}
+                        currency="$"
+                        color="blue"
+                        icon={DollarSign}
+                        description={`رأس مال: $${capitalBalanceUsd.toLocaleString()} | أرباح: $${profitBalanceUsd.toLocaleString()}`}
+                    />
+
+                    <StatCard
+                        title="إجمالي المودع"
+                        value={vaultStats.totalDepositsIqd ?? vaultStats.totalDeposits}
+                        currency="د.ع"
+                        color="purple"
+                        icon={ArrowDownLeft}
+                        description={`وبالدولار: $${(vaultStats.totalDepositsUsd ?? 0).toLocaleString()}`}
+                    />
+
+                    <StatCard
+                        title="إجمالي المسحوب"
+                        value={totalWithdrawnIqd}
+                        currency="د.ع"
                         color="amber"
                         icon={ArrowUpRight}
-                        description={`عدد الحركات المسجلة: ${vaultStats.transactionsCount}`}
+                        description={`وبالدولار: $${totalWithdrawnUsd.toLocaleString()}`}
+                    />
+
+                    <StatCard
+                        title="إجمالي الأرباح"
+                        value={vaultStats.totalProfitDepositsIqd ?? vaultStats.totalProfitDeposits}
+                        currency="د.ع"
+                        color="primary"
+                        icon={TrendingUp}
+                        description={`وبالدولار: $${(vaultStats.totalProfitDepositsUsd ?? 0).toLocaleString()}`}
                     />
                 </StatGrid>
 
@@ -536,6 +618,25 @@ export default function InvestorShow({
                 <div className="bg-card p-3.5 rounded-xl border border-border shadow-xs space-y-3">
                     <div className="flex flex-wrap items-end justify-between gap-3">
                         <div className="flex flex-wrap items-end gap-3">
+                            <div className="space-y-1 min-w-[140px]">
+                                <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                    <Coins className="h-3 w-3" />
+                                    <span>العملة</span>
+                                </Label>
+                                <select
+                                    className="w-full h-9 text-xs rounded-md border border-input bg-background px-2.5"
+                                    value={currencyFilter}
+                                    onChange={(e) => {
+                                        setCurrencyFilter(e.target.value);
+                                        applyFilters(typeFilter, e.target.value);
+                                    }}
+                                >
+                                    <option value="">كل العملات</option>
+                                    <option value="IQD">دينار عراقي (IQD)</option>
+                                    <option value="USD">دولار أمريكي (USD)</option>
+                                </select>
+                            </div>
+
                             <div className="space-y-1 min-w-[160px]">
                                 <Label className="text-[11px] text-muted-foreground flex items-center gap-1">
                                     <Filter className="h-3 w-3" />
@@ -546,7 +647,7 @@ export default function InvestorShow({
                                     value={typeFilter}
                                     onChange={(e) => {
                                         setTypeFilter(e.target.value);
-                                        applyFilters(e.target.value);
+                                        applyFilters(e.target.value, currencyFilter);
                                     }}
                                 >
                                     <option value="">كل العمليات</option>
@@ -596,7 +697,7 @@ export default function InvestorShow({
                                     <span>تصفية</span>
                                 </Button>
 
-                                {(fromDate || toDate || typeFilter) && (
+                                {(fromDate || toDate || typeFilter || currencyFilter) && (
                                     <Button
                                         type="button"
                                         size="sm"
@@ -679,38 +780,46 @@ export default function InvestorShow({
                         </div>
                         <div className="text-left font-mono text-[11px] text-slate-600">
                             <div>تاريخ الطباعة: {new Date().toLocaleDateString('ar-IQ')}</div>
-                            <div>العملة: {investor.currency}</div>
+                            <div>عدد الحركات: {printRows.length}</div>
                         </div>
                     </div>
 
                     <table className="w-full mt-3 border-collapse border border-slate-700 text-xs">
                         <tbody>
                             <tr>
-                                <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">رصيد رأس المال الحالي:</td>
-                                <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
-                                    {capitalBalance.toLocaleString()} {investor.currency}
-                                </td>
-                                <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">رصيد الأرباح الحالي:</td>
-                                <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
-                                    {profitBalance.toLocaleString()} {investor.currency}
-                                </td>
-                                <td className="border border-slate-700 p-1.5 font-bold bg-slate-200">إجمالي الخزنة الخاصة:</td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">رصيد الدينار الحالي (IQD):</td>
                                 <td className="border border-slate-700 p-1.5 font-mono font-black" dir="ltr">
-                                    {totalVaultBalance.toLocaleString()} {investor.currency}
+                                    {totalVaultBalanceIqd.toLocaleString()} IQD
+                                </td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-emerald-50">إيداعات الفترة (دينار):</td>
+                                <td className="border border-slate-700 p-1.5 font-mono font-bold text-emerald-900" dir="ltr">
+                                    {(activePeriodStats.totalDepositsIqd ?? 0).toLocaleString()} IQD
+                                </td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-teal-50">أرباح الفترة (دينار):</td>
+                                <td className="border border-slate-700 p-1.5 font-mono font-bold text-teal-900" dir="ltr">
+                                    {(activePeriodStats.totalProfitDepositsIqd ?? 0).toLocaleString()} IQD
+                                </td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-rose-50">مسحوبات الفترة (دينار):</td>
+                                <td className="border border-slate-700 p-1.5 font-mono font-bold text-rose-900" dir="ltr">
+                                    {(activePeriodStats.totalWithdrawalsIqd ?? 0).toLocaleString()} IQD
                                 </td>
                             </tr>
                             <tr>
-                                <td className="border border-slate-700 p-1.5 font-bold bg-emerald-50">إيداعات الفترة:</td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">رصيد الدولار الحالي (USD):</td>
+                                <td className="border border-slate-700 p-1.5 font-mono font-black" dir="ltr">
+                                    {totalVaultBalanceUsd.toLocaleString()} USD
+                                </td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-emerald-50">إيداعات الفترة (دولار):</td>
                                 <td className="border border-slate-700 p-1.5 font-mono font-bold text-emerald-900" dir="ltr">
-                                    {activePeriodStats.totalDeposits.toLocaleString()} {investor.currency}
+                                    {(activePeriodStats.totalDepositsUsd ?? 0).toLocaleString()} USD
                                 </td>
-                                <td className="border border-slate-700 p-1.5 font-bold bg-teal-50">أرباح الفترة المودعة:</td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-teal-50">أرباح الفترة (دولار):</td>
                                 <td className="border border-slate-700 p-1.5 font-mono font-bold text-teal-900" dir="ltr">
-                                    {activePeriodStats.totalProfitDeposits.toLocaleString()} {investor.currency}
+                                    {(activePeriodStats.totalProfitDepositsUsd ?? 0).toLocaleString()} USD
                                 </td>
-                                <td className="border border-slate-700 p-1.5 font-bold bg-rose-50">مسحوبات الفترة:</td>
+                                <td className="border border-slate-700 p-1.5 font-bold bg-rose-50">مسحوبات الفترة (دولار):</td>
                                 <td className="border border-slate-700 p-1.5 font-mono font-bold text-rose-900" dir="ltr">
-                                    {activePeriodStats.totalWithdrawals.toLocaleString()} {investor.currency}
+                                    {(activePeriodStats.totalWithdrawalsUsd ?? 0).toLocaleString()} USD
                                 </td>
                             </tr>
                         </tbody>
@@ -794,8 +903,38 @@ export default function InvestorShow({
 
                     <form onSubmit={handleDeposit} className="space-y-3.5">
                         <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold">العملة <span className="text-destructive">*</span></Label>
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => depositForm.setData('currency', 'IQD')}
+                                    className={`p-2.5 rounded-lg border text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                                        depositForm.data.currency === 'IQD'
+                                            ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 ring-2 ring-emerald-500/20'
+                                            : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
+                                    }`}
+                                >
+                                    <Coins className="h-4 w-4" />
+                                    <span>دينار عراقي (IQD)</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => depositForm.setData('currency', 'USD')}
+                                    className={`p-2.5 rounded-lg border text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                                        depositForm.data.currency === 'USD'
+                                            ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 ring-2 ring-blue-500/20'
+                                            : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
+                                    }`}
+                                >
+                                    <DollarSign className="h-4 w-4" />
+                                    <span>دولار أمريكي (USD)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="space-y-1.5">
                             <Label htmlFor="dep-amount" className="text-xs font-semibold">
-                                المبلغ ({investor.currency}) <span className="text-destructive">*</span>
+                                المبلغ ({depositForm.data.currency}) <span className="text-destructive">*</span>
                             </Label>
                             <Input
                                 id="dep-amount"
@@ -873,6 +1012,36 @@ export default function InvestorShow({
 
                     <form onSubmit={handleWithdraw} className="space-y-3.5">
                         <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold">العملة <span className="text-destructive">*</span></Label>
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => handleWithdrawCurrencyChange('IQD')}
+                                    className={`p-2.5 rounded-lg border text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                                        withdrawForm.data.currency === 'IQD'
+                                            ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 ring-2 ring-emerald-500/20'
+                                            : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
+                                    }`}
+                                >
+                                    <Coins className="h-4 w-4" />
+                                    <span>دينار ({totalVaultBalanceIqd.toLocaleString()})</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleWithdrawCurrencyChange('USD')}
+                                    className={`p-2.5 rounded-lg border text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                                        withdrawForm.data.currency === 'USD'
+                                            ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 ring-2 ring-blue-500/20'
+                                            : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
+                                    }`}
+                                >
+                                    <DollarSign className="h-4 w-4" />
+                                    <span>دولار (${totalVaultBalanceUsd.toLocaleString()})</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="space-y-1.5">
                             <Label className="text-xs font-semibold">السحب من</Label>
                             <div className="grid grid-cols-2 gap-2 text-xs">
                                 <label
@@ -880,21 +1049,21 @@ export default function InvestorShow({
                                         withdrawForm.data.withdraw_from === 'capital'
                                             ? 'border-purple-500 bg-purple-500/10'
                                             : 'border-border bg-background'
-                                    } ${capitalBalance <= 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                    } ${activeCapitalBalance <= 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                                 >
                                     <div className="flex items-center gap-2 font-semibold">
                                         <input
                                             type="radio"
                                             name="withdraw_from"
                                             value="capital"
-                                            disabled={capitalBalance <= 0}
+                                            disabled={activeCapitalBalance <= 0}
                                             checked={withdrawForm.data.withdraw_from === 'capital'}
                                             onChange={() => withdrawForm.setData('withdraw_from', 'capital')}
                                         />
                                         <span>رأس المال</span>
                                     </div>
                                     <span className="font-mono text-[11px] text-purple-600 font-bold" dir="ltr">
-                                        {capitalBalance.toLocaleString()} {investor.currency}
+                                        {activeCapitalBalance.toLocaleString()} {withdrawForm.data.currency}
                                     </span>
                                 </label>
 
@@ -903,21 +1072,21 @@ export default function InvestorShow({
                                         withdrawForm.data.withdraw_from === 'profit'
                                             ? 'border-emerald-500 bg-emerald-500/10'
                                             : 'border-border bg-background'
-                                    } ${profitBalance <= 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                    } ${activeProfitBalance <= 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
                                 >
                                     <div className="flex items-center gap-2 font-semibold">
                                         <input
                                             type="radio"
                                             name="withdraw_from"
                                             value="profit"
-                                            disabled={profitBalance <= 0}
+                                            disabled={activeProfitBalance <= 0}
                                             checked={withdrawForm.data.withdraw_from === 'profit'}
                                             onChange={() => withdrawForm.setData('withdraw_from', 'profit')}
                                         />
                                         <span>الأرباح</span>
                                     </div>
                                     <span className="font-mono text-[11px] text-emerald-600 font-bold" dir="ltr">
-                                        {profitBalance.toLocaleString()} {investor.currency}
+                                        {activeProfitBalance.toLocaleString()} {withdrawForm.data.currency}
                                     </span>
                                 </label>
                             </div>
@@ -925,7 +1094,7 @@ export default function InvestorShow({
 
                         <div className="space-y-1.5">
                             <Label htmlFor="with-amount" className="text-xs font-semibold">
-                                المبلغ ({investor.currency}) <span className="text-destructive">*</span>
+                                المبلغ ({withdrawForm.data.currency}) <span className="text-destructive">*</span>
                             </Label>
                             <Input
                                 id="with-amount"
@@ -941,7 +1110,7 @@ export default function InvestorShow({
                                 required
                             />
                             <p className="text-[11px] text-muted-foreground">
-                                المتوفر للسحب: <strong className="font-mono">{availableForWithdraw.toLocaleString()} {investor.currency}</strong>
+                                المتوفر للسحب: <strong className="font-mono">{availableForWithdraw.toLocaleString()} {withdrawForm.data.currency}</strong>
                             </p>
                         </div>
 
@@ -1004,8 +1173,38 @@ export default function InvestorShow({
 
                     <form onSubmit={handleDepositProfit} className="space-y-3.5">
                         <div className="space-y-1.5">
+                            <Label className="text-xs font-semibold">العملة <span className="text-destructive">*</span></Label>
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => depositProfitForm.setData('currency', 'IQD')}
+                                    className={`p-2.5 rounded-lg border text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                                        depositProfitForm.data.currency === 'IQD'
+                                            ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 ring-2 ring-emerald-500/20'
+                                            : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
+                                    }`}
+                                >
+                                    <Coins className="h-4 w-4" />
+                                    <span>دينار عراقي (IQD)</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => depositProfitForm.setData('currency', 'USD')}
+                                    className={`p-2.5 rounded-lg border text-xs font-bold transition-all flex items-center justify-center gap-2 ${
+                                        depositProfitForm.data.currency === 'USD'
+                                            ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 ring-2 ring-blue-500/20'
+                                            : 'border-border bg-background text-muted-foreground hover:bg-muted/50'
+                                    }`}
+                                >
+                                    <DollarSign className="h-4 w-4" />
+                                    <span>دولار أمريكي (USD)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="space-y-1.5">
                             <Label htmlFor="prof-amount" className="text-xs font-semibold">
-                                مبلغ الربح ({investor.currency}) <span className="text-destructive">*</span>
+                                مبلغ الربح ({depositProfitForm.data.currency}) <span className="text-destructive">*</span>
                             </Label>
                             <Input
                                 id="prof-amount"

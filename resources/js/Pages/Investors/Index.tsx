@@ -46,8 +46,12 @@ interface Investor {
     currency: 'IQD' | 'USD' | string;
     capital_balance: number | string;
     profit_balance: number | string;
+    capital_balance_usd?: number | string;
+    profit_balance_usd?: number | string;
     total_withdrawn_capital: number | string;
     total_withdrawn_profits: number | string;
+    total_withdrawn_capital_usd?: number | string;
+    total_withdrawn_profits_usd?: number | string;
     status: 'active' | 'inactive' | string;
     notes?: string | null;
     transactions_count?: number;
@@ -163,11 +167,13 @@ export default function InvestorsIndex({
     };
 
     const handleDelete = (inv: Investor) => {
-        if (Number(inv.capital_balance) > 0 || Number(inv.profit_balance) > 0) {
-            toast.error('لا يمكن حذف مستثمر لديه رصيد في خزنته الخاصة.');
+        const hasIqd = Number(inv.capital_balance) > 0 || Number(inv.profit_balance) > 0;
+        const hasUsd = Number(inv.capital_balance_usd || 0) > 0 || Number(inv.profit_balance_usd || 0) > 0;
+        if (hasIqd || hasUsd) {
+            toast.error('لا يمكن حذف مساهم لديه رصيد في خزنته الخاصة.');
             return;
         }
-        if (window.confirm(`هل أنت متأكد من حذف المستثمر "${inv.name}"؟`)) {
+        if (window.confirm(`هل أنت متأكد من حذف المساهم "${inv.name}"؟`)) {
             router.delete(`/investors/${inv.id}`);
         }
     };
@@ -368,9 +374,10 @@ export default function InvestorsIndex({
                 {investors.length > 0 ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                         {investors.map((inv) => {
-                            const totalVault = Number(inv.capital_balance) + Number(inv.profit_balance);
-                            const canDelete =
-                                Number(inv.capital_balance) <= 0 && Number(inv.profit_balance) <= 0;
+                            const totalIqd = Number(inv.capital_balance) + Number(inv.profit_balance);
+                            const totalUsd =
+                                Number(inv.capital_balance_usd || 0) + Number(inv.profit_balance_usd || 0);
+                            const canDelete = totalIqd <= 0 && totalUsd <= 0;
 
                             return (
                                 <Card
@@ -454,41 +461,54 @@ export default function InvestorsIndex({
                                     </CardHeader>
 
                                     <CardContent className="space-y-3 pt-0">
-                                        <div className="p-3 rounded-lg bg-primary/5 border border-primary/15 flex items-center justify-between">
-                                            <span className="text-xs font-semibold text-muted-foreground">
-                                                رصيد الخزنة الخاصة
-                                            </span>
-                                            <MoneyDisplay
-                                                amount={totalVault}
-                                                currency={inv.currency}
-                                                size="md"
-                                                variant="default"
-                                            />
-                                        </div>
-
                                         <div className="grid grid-cols-2 gap-2.5">
-                                            <div className="p-2.5 rounded-lg bg-purple-500/5 border border-purple-500/15">
+                                            <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/20">
                                                 <div className="text-[11px] text-muted-foreground mb-0.5">
-                                                    رأس المال
+                                                    رصيد الدينار (IQD)
                                                 </div>
                                                 <MoneyDisplay
-                                                    amount={inv.capital_balance}
-                                                    currency={inv.currency}
-                                                    size="sm"
-                                                    variant="purple"
+                                                    amount={totalIqd}
+                                                    currency="IQD"
+                                                    size="md"
+                                                    variant="emerald"
                                                 />
                                             </div>
 
-                                            <div className="p-2.5 rounded-lg bg-emerald-500/5 border border-emerald-500/15">
+                                            <div className="p-2.5 rounded-lg bg-blue-500/5 border border-blue-500/20">
                                                 <div className="text-[11px] text-muted-foreground mb-0.5">
-                                                    الأرباح المتوفرة
+                                                    رصيد الدولار (USD)
                                                 </div>
                                                 <MoneyDisplay
-                                                    amount={inv.profit_balance}
-                                                    currency={inv.currency}
-                                                    size="sm"
-                                                    variant="emerald"
+                                                    amount={totalUsd}
+                                                    currency="USD"
+                                                    size="md"
+                                                    variant="blue"
                                                 />
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground bg-muted/30 rounded-lg px-2.5 py-2">
+                                            <div>
+                                                رأس المال:{' '}
+                                                <strong className="font-mono text-foreground" dir="ltr">
+                                                    {Number(inv.capital_balance).toLocaleString()} د.ع
+                                                </strong>
+                                                {Number(inv.capital_balance_usd || 0) > 0 && (
+                                                    <span className="block font-mono text-blue-600" dir="ltr">
+                                                        ${Number(inv.capital_balance_usd).toLocaleString()}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div>
+                                                الأرباح:{' '}
+                                                <strong className="font-mono text-emerald-600" dir="ltr">
+                                                    {Number(inv.profit_balance).toLocaleString()} د.ع
+                                                </strong>
+                                                {Number(inv.profit_balance_usd || 0) > 0 && (
+                                                    <span className="block font-mono text-blue-600" dir="ltr">
+                                                        ${Number(inv.profit_balance_usd).toLocaleString()}
+                                                    </span>
+                                                )}
                                             </div>
                                         </div>
                                     </CardContent>

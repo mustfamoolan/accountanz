@@ -57,6 +57,10 @@ class InvestorController extends Controller
             }
         }
 
+        if ($request->filled('currency') && in_array($request->currency, ['IQD', 'USD'], true)) {
+            $query->where('currency', $request->currency);
+        }
+
         return $query;
     }
 
@@ -97,6 +101,12 @@ class InvestorController extends Controller
             'totalDeposits' => (float) (clone $query)->where('type', 'deposit')->sum('amount'),
             'totalProfitDeposits' => (float) (clone $query)->where('type', 'profit_deposit')->sum('amount'),
             'totalWithdrawals' => (float) (clone $query)->whereIn('type', ['capital_withdrawal', 'profit_withdrawal'])->sum('amount'),
+            'totalDepositsIqd' => (float) (clone $query)->where('type', 'deposit')->where('currency', 'IQD')->sum('amount'),
+            'totalDepositsUsd' => (float) (clone $query)->where('type', 'deposit')->where('currency', 'USD')->sum('amount'),
+            'totalProfitDepositsIqd' => (float) (clone $query)->where('type', 'profit_deposit')->where('currency', 'IQD')->sum('amount'),
+            'totalProfitDepositsUsd' => (float) (clone $query)->where('type', 'profit_deposit')->where('currency', 'USD')->sum('amount'),
+            'totalWithdrawalsIqd' => (float) (clone $query)->whereIn('type', ['capital_withdrawal', 'profit_withdrawal'])->where('currency', 'IQD')->sum('amount'),
+            'totalWithdrawalsUsd' => (float) (clone $query)->whereIn('type', ['capital_withdrawal', 'profit_withdrawal'])->where('currency', 'USD')->sum('amount'),
             'transactionsCount' => (clone $query)->count(),
         ];
     }
@@ -233,8 +243,12 @@ class InvestorController extends Controller
             'code' => $code,
             'capital_balance' => 0.00,
             'profit_balance' => 0.00,
+            'capital_balance_usd' => 0.00,
+            'profit_balance_usd' => 0.00,
             'total_withdrawn_capital' => 0.00,
             'total_withdrawn_profits' => 0.00,
+            'total_withdrawn_capital_usd' => 0.00,
+            'total_withdrawn_profits_usd' => 0.00,
             'profit_rate' => 0.00,
             'status' => 'active',
         ]);
@@ -265,6 +279,7 @@ class InvestorController extends Controller
                 'from_date' => $request->input('from_date', ''),
                 'to_date' => $request->input('to_date', ''),
                 'type' => $request->input('type', ''),
+                'currency' => $request->input('currency', ''),
             ],
             'periodStats' => $this->summarizeTransactions($transactionsQuery),
             'vaultStats' => $this->summarizeTransactions($overallBase),
@@ -313,11 +328,19 @@ class InvestorController extends Controller
             ];
         }
 
-        // Append period totals summary rows
+        // Append period totals summary rows (both IQD & USD respecting active currency filter)
+        $currencyFilter = $request->input('currency', '');
         $rows[] = [];
-        $rows[] = ['', '', 'إجمالي الإيداعات في الفترة', $summary['totalDeposits'], $investor->currency];
-        $rows[] = ['', '', 'إجمالي إيداع الأرباح في الفترة', $summary['totalProfitDeposits'], $investor->currency];
-        $rows[] = ['', '', 'إجمالي السحوبات في الفترة', $summary['totalWithdrawals'], $investor->currency];
+        if ($currencyFilter === '' || $currencyFilter === 'IQD') {
+            $rows[] = ['', '', 'إجمالي الإيداعات في الفترة (دينار)', $summary['totalDepositsIqd'], 'IQD'];
+            $rows[] = ['', '', 'إجمالي الأرباح في الفترة (دينار)', $summary['totalProfitDepositsIqd'], 'IQD'];
+            $rows[] = ['', '', 'إجمالي السحوبات في الفترة (دينار)', $summary['totalWithdrawalsIqd'], 'IQD'];
+        }
+        if ($currencyFilter === '' || $currencyFilter === 'USD') {
+            $rows[] = ['', '', 'إجمالي الإيداعات في الفترة (دولار)', $summary['totalDepositsUsd'], 'USD'];
+            $rows[] = ['', '', 'إجمالي الأرباح في الفترة (دولار)', $summary['totalProfitDepositsUsd'], 'USD'];
+            $rows[] = ['', '', 'إجمالي السحوبات في الفترة (دولار)', $summary['totalWithdrawalsUsd'], 'USD'];
+        }
 
         $periodSuffix = '';
         if ($request->filled('from_date') || $request->filled('to_date')) {
@@ -357,24 +380,30 @@ class InvestorController extends Controller
     public function deposit(Request $request, Investor $investor)
     {
         $validated = $request->validate([
+            'currency' => 'nullable|in:IQD,USD',
             'amount' => 'required|numeric|min:0.01',
             'transaction_date' => 'required|date',
             'notes' => 'nullable|string|max:1000',
         ], [
+            'currency.in' => 'العملة يجب أن تكون دينار (IQD) أو دولار (USD).',
             'amount.required' => 'يرجى إدخال مبلغ الإيداع.',
             'amount.min' => 'يجب أن يكون مبلغ الإيداع أكبر من الصفر.',
             'transaction_date.required' => 'يرجى تحديد تاريخ العملية.',
         ]);
 
         try {
+            $currency = $validated['currency'] ?? ($investor->currency ?: 'IQD');
+
             $this->vaultService->deposit(
                 $investor,
                 (float) $validated['amount'],
                 $validated['transaction_date'],
-                $validated['notes'] ?? null
+                $validated['notes'] ?? null,
+                auth()->id(),
+                $currency
             );
 
-            return back()->with('success', 'تم تسجيل الإيداع في خزنة المستثمر الخاصة بنجاح.');
+            return back()->with('success', 'تم تسجيل الإيداع في خزنة المساهم بنجاح.');
         } catch (Exception $e) {
             return back()->with('error', $e->getMessage());
         }
@@ -383,11 +412,13 @@ class InvestorController extends Controller
     public function withdraw(Request $request, Investor $investor)
     {
         $validated = $request->validate([
+            'currency' => 'nullable|in:IQD,USD',
             'amount' => 'required|numeric|min:0.01',
             'withdraw_from' => 'required|in:capital,profit',
             'transaction_date' => 'required|date',
             'notes' => 'nullable|string|max:1000',
         ], [
+            'currency.in' => 'العملة يجب أن تكون دينار (IQD) أو دولار (USD).',
             'amount.required' => 'يرجى إدخال مبلغ السحب.',
             'amount.min' => 'يجب أن يكون مبلغ السحب أكبر من الصفر.',
             'withdraw_from.required' => 'يرجى تحديد مصدر السحب (رأس المال أو الأرباح).',
@@ -395,15 +426,19 @@ class InvestorController extends Controller
         ]);
 
         try {
+            $currency = $validated['currency'] ?? ($investor->currency ?: 'IQD');
+
             $this->vaultService->withdraw(
                 $investor,
                 (float) $validated['amount'],
                 $validated['withdraw_from'],
                 $validated['transaction_date'],
-                $validated['notes'] ?? null
+                $validated['notes'] ?? null,
+                auth()->id(),
+                $currency
             );
 
-            return back()->with('success', 'تم تسجيل السحب من خزنة المستثمر الخاصة بنجاح.');
+            return back()->with('success', 'تم تسجيل السحب من خزنة المساهم بنجاح.');
         } catch (Exception $e) {
             return back()->with('error', $e->getMessage());
         }
@@ -412,24 +447,30 @@ class InvestorController extends Controller
     public function depositProfit(Request $request, Investor $investor)
     {
         $validated = $request->validate([
+            'currency' => 'nullable|in:IQD,USD',
             'amount' => 'required|numeric|min:0.01',
             'transaction_date' => 'required|date',
             'notes' => 'nullable|string|max:1000',
         ], [
+            'currency.in' => 'العملة يجب أن تكون دينار (IQD) أو دولار (USD).',
             'amount.required' => 'يرجى إدخال مبلغ الربح.',
             'amount.min' => 'يجب أن يكون مبلغ الربح أكبر من الصفر.',
             'transaction_date.required' => 'يرجى تحديد تاريخ العملية.',
         ]);
 
         try {
+            $currency = $validated['currency'] ?? ($investor->currency ?: 'IQD');
+
             $this->vaultService->depositProfit(
                 $investor,
                 (float) $validated['amount'],
                 $validated['transaction_date'],
-                $validated['notes'] ?? null
+                $validated['notes'] ?? null,
+                auth()->id(),
+                $currency
             );
 
-            return back()->with('success', 'تم إيداع الربح في خزنة المستثمر الخاصة بنجاح.');
+            return back()->with('success', 'تم إيداع الربح في خزنة المساهم بنجاح.');
         } catch (Exception $e) {
             return back()->with('error', $e->getMessage());
         }
@@ -437,12 +478,12 @@ class InvestorController extends Controller
 
     public function destroy(Investor $investor)
     {
-        if ((float) $investor->capital_balance > 0 || (float) $investor->profit_balance > 0) {
-            return back()->with('error', 'لا يمكن حذف مستثمر لديه رصيد في خزنته الخاصة.');
+        if ($investor->hasAnyBalance()) {
+            return back()->with('error', 'لا يمكن حذف مساهم لديه رصيد في خزنته الخاصة.');
         }
 
         $investor->delete();
 
-        return redirect()->route('investors.index')->with('success', 'تم حذف المستثمر بنجاح.');
+        return redirect()->route('investors.index')->with('success', 'تم حذف المساهم بنجاح.');
     }
 }

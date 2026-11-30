@@ -294,4 +294,98 @@ class InvestorVaultTest extends TestCase
         $this->assertStringContainsString('ربح داخل الفترة', $allSheetXml);
         $this->assertStringNotContainsString('حركة قديمة خارج الفترة', $allSheetXml);
     }
+
+    public function test_investor_supports_both_iqd_and_usd_deposits_withdrawals_profits_and_filters(): void
+    {
+        $investor = Investor::create([
+            'name' => 'مساهم عملتين',
+            'code' => 'INV-DUAL-01',
+            'currency' => 'IQD',
+            'status' => 'active',
+        ]);
+
+        // Deposit IQD & USD
+        $this->actingAs($this->admin)->post("/investors/{$investor->id}/deposit", [
+            'currency' => 'IQD',
+            'amount' => 1000000,
+            'transaction_date' => '2026-11-10',
+            'notes' => 'إيداع دينار',
+        ])->assertRedirect();
+
+        $this->actingAs($this->admin)->post("/investors/{$investor->id}/deposit", [
+            'currency' => 'USD',
+            'amount' => 5000,
+            'transaction_date' => '2026-11-11',
+            'notes' => 'إيداع دولار',
+        ])->assertRedirect();
+
+        // Deposit Profit IQD & USD
+        $this->actingAs($this->admin)->post("/investors/{$investor->id}/deposit-profit", [
+            'currency' => 'IQD',
+            'amount' => 250000,
+            'transaction_date' => '2026-11-12',
+            'notes' => 'ربح دينار',
+        ])->assertRedirect();
+
+        $this->actingAs($this->admin)->post("/investors/{$investor->id}/deposit-profit", [
+            'currency' => 'USD',
+            'amount' => 400,
+            'transaction_date' => '2026-11-13',
+            'notes' => 'ربح دولار',
+        ])->assertRedirect();
+
+        // Withdraw IQD from capital and USD from profit
+        $this->actingAs($this->admin)->post("/investors/{$investor->id}/withdraw", [
+            'currency' => 'IQD',
+            'amount' => 300000,
+            'withdraw_from' => 'capital',
+            'transaction_date' => '2026-11-14',
+            'notes' => 'سحب دينار',
+        ])->assertRedirect();
+
+        $this->actingAs($this->admin)->post("/investors/{$investor->id}/withdraw", [
+            'currency' => 'USD',
+            'amount' => 150,
+            'withdraw_from' => 'profit',
+            'transaction_date' => '2026-11-15',
+            'notes' => 'سحب دولار',
+        ])->assertRedirect();
+
+        $investor->refresh();
+        $this->assertEquals(700000.00, (float) $investor->capital_balance);
+        $this->assertEquals(250000.00, (float) $investor->profit_balance);
+        $this->assertEquals(300000.00, (float) $investor->total_withdrawn_capital);
+
+        $this->assertEquals(5000.00, (float) $investor->capital_balance_usd);
+        $this->assertEquals(250.00, (float) $investor->profit_balance_usd);
+        $this->assertEquals(150.00, (float) $investor->total_withdrawn_profits_usd);
+
+        // Cannot delete investor while USD balance > 0 even if IQD were 0
+        $this->actingAs($this->admin)->delete("/investors/{$investor->id}")
+            ->assertSessionHas('error');
+
+        // Filter show page by currency=USD
+        $this->actingAs($this->admin)
+            ->get("/investors/{$investor->id}?currency=USD")
+            ->assertStatus(200)
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Investors/Show')
+                ->has('transactions.data', 3)
+                ->where('vaultStats.totalDepositsUsd', 5000)
+                ->where('vaultStats.totalProfitDepositsUsd', 400)
+                ->where('vaultStats.totalWithdrawalsUsd', 150)
+            );
+
+        // Excel export respects currency=USD filter
+        $usdExcel = $this->actingAs($this->admin)
+            ->get("/investors/{$investor->id}/export-excel?currency=USD");
+        $usdExcel->assertStatus(200);
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($usdExcel->getFile()->getPathname()) === true);
+        $xml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        $this->assertIsString($xml);
+        $this->assertStringContainsString('إيداع دولار', $xml);
+        $this->assertStringNotContainsString('إيداع دينار', $xml);
+    }
 }

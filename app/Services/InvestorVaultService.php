@@ -37,30 +37,64 @@ class InvestorVaultService
     }
 
     /**
-     * Manual deposit into the investor's private vault (capital balance).
+     * Resolve balance column names for the requested currency (IQD or USD).
+     *
+     * @return array{currency: string, capital: string, profit: string, withdrawn_capital: string, withdrawn_profits: string}
+     */
+    protected function resolveCurrencyColumns(string $currency): array
+    {
+        $normalized = strtoupper(trim($currency));
+        if (!in_array($normalized, ['IQD', 'USD'], true)) {
+            throw new Exception('العملة المحددة غير صالحة. يجب أن تكون IQD أو USD.');
+        }
+
+        if ($normalized === 'USD') {
+            return [
+                'currency' => 'USD',
+                'capital' => 'capital_balance_usd',
+                'profit' => 'profit_balance_usd',
+                'withdrawn_capital' => 'total_withdrawn_capital_usd',
+                'withdrawn_profits' => 'total_withdrawn_profits_usd',
+            ];
+        }
+
+        return [
+            'currency' => 'IQD',
+            'capital' => 'capital_balance',
+            'profit' => 'profit_balance',
+            'withdrawn_capital' => 'total_withdrawn_capital',
+            'withdrawn_profits' => 'total_withdrawn_profits',
+        ];
+    }
+
+    /**
+     * Manual deposit into the investor's private vault (capital balance) in IQD or USD.
      */
     public function deposit(
         Investor $investor,
         float $amount,
         string $transactionDate,
         ?string $notes = null,
-        ?int $userId = null
+        ?int $userId = null,
+        string $currency = 'IQD'
     ): InvestorTransaction {
         if ($amount <= 0) {
             throw new Exception('يجب أن يكون مبلغ الإيداع أكبر من الصفر.');
         }
 
-        return DB::transaction(function () use ($investor, $amount, $transactionDate, $notes, $userId) {
+        $cols = $this->resolveCurrencyColumns($currency);
+
+        return DB::transaction(function () use ($investor, $amount, $transactionDate, $notes, $userId, $cols) {
             $locked = Investor::where('id', $investor->id)->lockForUpdate()->firstOrFail();
 
-            $capitalBefore = (float) $locked->capital_balance;
-            $profitBefore = (float) $locked->profit_balance;
+            $capitalBefore = (float) $locked->{$cols['capital']};
+            $profitBefore = (float) $locked->{$cols['profit']};
             $totalBefore = $capitalBefore + $profitBefore;
 
             $capitalAfter = $capitalBefore + $amount;
             $totalAfter = $capitalAfter + $profitBefore;
 
-            $locked->capital_balance = $capitalAfter;
+            $locked->{$cols['capital']} = $capitalAfter;
             $locked->save();
 
             return InvestorTransaction::create([
@@ -68,7 +102,7 @@ class InvestorVaultService
                 'reference_no' => $this->generateReference(),
                 'type' => 'deposit',
                 'amount' => $amount,
-                'currency' => $locked->currency ?: 'IQD',
+                'currency' => $cols['currency'],
                 'balance_before' => $capitalBefore,
                 'balance_after' => $capitalAfter,
                 'total_balance_before' => $totalBefore,
@@ -81,7 +115,7 @@ class InvestorVaultService
     }
 
     /**
-     * Manual withdrawal from the investor's private vault (from capital or profit).
+     * Manual withdrawal from the investor's private vault (from capital or profit) in IQD or USD.
      */
     public function withdraw(
         Investor $investor,
@@ -89,7 +123,8 @@ class InvestorVaultService
         string $withdrawFrom,
         string $transactionDate,
         ?string $notes = null,
-        ?int $userId = null
+        ?int $userId = null,
+        string $currency = 'IQD'
     ): InvestorTransaction {
         if ($amount <= 0) {
             throw new Exception('يجب أن يكون مبلغ السحب أكبر من الصفر.');
@@ -99,33 +134,35 @@ class InvestorVaultService
             throw new Exception('جهة السحب المحددة غير صالحة.');
         }
 
-        return DB::transaction(function () use ($investor, $amount, $withdrawFrom, $transactionDate, $notes, $userId) {
+        $cols = $this->resolveCurrencyColumns($currency);
+
+        return DB::transaction(function () use ($investor, $amount, $withdrawFrom, $transactionDate, $notes, $userId, $cols) {
             $locked = Investor::where('id', $investor->id)->lockForUpdate()->firstOrFail();
 
-            $capitalBefore = (float) $locked->capital_balance;
-            $profitBefore = (float) $locked->profit_balance;
+            $capitalBefore = (float) $locked->{$cols['capital']};
+            $profitBefore = (float) $locked->{$cols['profit']};
             $totalBefore = $capitalBefore + $profitBefore;
 
             if ($withdrawFrom === 'profit') {
                 if ($profitBefore < $amount) {
-                    throw new Exception('رصيد أرباح المستثمر غير كافٍ. المتوفر: ' . number_format($profitBefore, 2));
+                    throw new Exception('رصيد أرباح المساهم غير كافٍ. المتوفر: ' . number_format($profitBefore, 2) . ' ' . $cols['currency']);
                 }
 
                 $balanceBefore = $profitBefore;
                 $balanceAfter = $profitBefore - $amount;
-                $locked->profit_balance = $balanceAfter;
-                $locked->total_withdrawn_profits = (float) $locked->total_withdrawn_profits + $amount;
+                $locked->{$cols['profit']} = $balanceAfter;
+                $locked->{$cols['withdrawn_profits']} = (float) $locked->{$cols['withdrawn_profits']} + $amount;
                 $type = 'profit_withdrawal';
                 $totalAfter = $capitalBefore + $balanceAfter;
             } else {
                 if ($capitalBefore < $amount) {
-                    throw new Exception('رصيد رأس مال المستثمر غير كافٍ. المتوفر: ' . number_format($capitalBefore, 2));
+                    throw new Exception('رصيد رأس مال المساهم غير كافٍ. المتوفر: ' . number_format($capitalBefore, 2) . ' ' . $cols['currency']);
                 }
 
                 $balanceBefore = $capitalBefore;
                 $balanceAfter = $capitalBefore - $amount;
-                $locked->capital_balance = $balanceAfter;
-                $locked->total_withdrawn_capital = (float) $locked->total_withdrawn_capital + $amount;
+                $locked->{$cols['capital']} = $balanceAfter;
+                $locked->{$cols['withdrawn_capital']} = (float) $locked->{$cols['withdrawn_capital']} + $amount;
                 $type = 'capital_withdrawal';
                 $totalAfter = $balanceAfter + $profitBefore;
             }
@@ -137,7 +174,7 @@ class InvestorVaultService
                 'reference_no' => $this->generateReference(),
                 'type' => $type,
                 'amount' => $amount,
-                'currency' => $locked->currency ?: 'IQD',
+                'currency' => $cols['currency'],
                 'balance_before' => $balanceBefore,
                 'balance_after' => $balanceAfter,
                 'total_balance_before' => $totalBefore,
@@ -150,30 +187,33 @@ class InvestorVaultService
     }
 
     /**
-     * Manual profit deposit into the investor's private vault (profit balance).
+     * Manual profit deposit into the investor's private vault (profit balance) in IQD or USD.
      */
     public function depositProfit(
         Investor $investor,
         float $amount,
         string $transactionDate,
         ?string $notes = null,
-        ?int $userId = null
+        ?int $userId = null,
+        string $currency = 'IQD'
     ): InvestorTransaction {
         if ($amount <= 0) {
             throw new Exception('يجب أن يكون مبلغ إيداع الربح أكبر من الصفر.');
         }
 
-        return DB::transaction(function () use ($investor, $amount, $transactionDate, $notes, $userId) {
+        $cols = $this->resolveCurrencyColumns($currency);
+
+        return DB::transaction(function () use ($investor, $amount, $transactionDate, $notes, $userId, $cols) {
             $locked = Investor::where('id', $investor->id)->lockForUpdate()->firstOrFail();
 
-            $capitalBefore = (float) $locked->capital_balance;
-            $profitBefore = (float) $locked->profit_balance;
+            $capitalBefore = (float) $locked->{$cols['capital']};
+            $profitBefore = (float) $locked->{$cols['profit']};
             $totalBefore = $capitalBefore + $profitBefore;
 
             $profitAfter = $profitBefore + $amount;
             $totalAfter = $capitalBefore + $profitAfter;
 
-            $locked->profit_balance = $profitAfter;
+            $locked->{$cols['profit']} = $profitAfter;
             $locked->save();
 
             return InvestorTransaction::create([
@@ -181,7 +221,7 @@ class InvestorVaultService
                 'reference_no' => $this->generateReference(),
                 'type' => 'profit_deposit',
                 'amount' => $amount,
-                'currency' => $locked->currency ?: 'IQD',
+                'currency' => $cols['currency'],
                 'balance_before' => $profitBefore,
                 'balance_after' => $profitAfter,
                 'total_balance_before' => $totalBefore,
