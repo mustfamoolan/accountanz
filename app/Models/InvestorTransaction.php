@@ -60,9 +60,8 @@ class InvestorTransaction extends Model
     {
         return match ($this->type) {
             'deposit' => 'إيداع',
-            'capital_withdrawal' => 'سحب (رأس مال)',
-            'profit_deposit' => 'إيداع ربح',
-            'profit_withdrawal' => 'سحب (أرباح)',
+            'capital_withdrawal', 'profit_withdrawal' => 'سحب',
+            'profit_deposit' => 'إيداع',
             default => $this->type,
         };
     }

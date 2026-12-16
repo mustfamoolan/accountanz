@@ -113,7 +113,14 @@ class InvestorController extends Controller
 
     public function index(Request $request)
     {
-        $investorsQuery = Investor::withCount('transactions')->orderBy('name');
+        $investorsQuery = Investor::withCount('transactions')
+            ->withSum([
+                'transactions as deposited_iqd' => fn ($q) => $q->where('type', 'deposit')->where('currency', 'IQD'),
+            ], 'amount')
+            ->withSum([
+                'transactions as deposited_usd' => fn ($q) => $q->where('type', 'deposit')->where('currency', 'USD'),
+            ], 'amount')
+            ->orderBy('name');
 
         if ($request->filled('search')) {
             $search = trim((string) $request->search);
@@ -128,6 +135,8 @@ class InvestorController extends Controller
 
         $totalCapital = (float) Investor::sum('capital_balance');
         $totalProfits = (float) Investor::sum('profit_balance');
+        $totalCapitalUsd = (float) Investor::sum('capital_balance_usd');
+        $totalProfitsUsd = (float) Investor::sum('profit_balance_usd');
         $totalWithdrawnCapital = (float) Investor::sum('total_withdrawn_capital');
         $totalWithdrawnProfits = (float) Investor::sum('total_withdrawn_profits');
         $investorsCount = Investor::count();
@@ -151,6 +160,8 @@ class InvestorController extends Controller
                 'totalCapital' => $totalCapital,
                 'totalProfits' => $totalProfits,
                 'totalBalance' => $totalCapital + $totalProfits,
+                'totalBalanceIqd' => $totalCapital + $totalProfits,
+                'totalBalanceUsd' => $totalCapitalUsd + $totalProfitsUsd,
                 'totalWithdrawnCapital' => $totalWithdrawnCapital,
                 'totalWithdrawnProfits' => $totalWithdrawnProfits,
                 'totalWithdrawn' => $totalWithdrawnCapital + $totalWithdrawnProfits,
@@ -168,7 +179,6 @@ class InvestorController extends Controller
 
         $headers = [
             '#',
-            'رقم المرجع',
             'كود المستثمر',
             'اسم المستثمر',
             'نوع العملية',
@@ -187,7 +197,6 @@ class InvestorController extends Controller
         foreach ($transactions as $index => $tx) {
             $rows[] = [
                 $index + 1,
-                $tx->reference_no,
                 $tx->investor?->code ?? '-',
                 $tx->investor?->name ?? '-',
                 $tx->type_label,
@@ -213,7 +222,7 @@ class InvestorController extends Controller
             'سجل المستثمرين',
             $headers,
             $rows,
-            [6, 20, 14, 24, 18, 16, 10, 16, 16, 18, 32, 14, 18, 18]
+            [6, 14, 24, 18, 16, 10, 16, 16, 18, 32, 14, 18, 18]
         );
     }
 
@@ -297,7 +306,6 @@ class InvestorController extends Controller
 
         $headers = [
             '#',
-            'رقم المرجع',
             'نوع العملية',
             'المبلغ',
             'العملة',
@@ -314,7 +322,6 @@ class InvestorController extends Controller
         foreach ($transactions as $index => $tx) {
             $rows[] = [
                 $index + 1,
-                $tx->reference_no,
                 $tx->type_label,
                 (float) $tx->amount,
                 $tx->currency,
@@ -332,14 +339,12 @@ class InvestorController extends Controller
         $currencyFilter = $request->input('currency', '');
         $rows[] = [];
         if ($currencyFilter === '' || $currencyFilter === 'IQD') {
-            $rows[] = ['', '', 'إجمالي الإيداعات في الفترة (دينار)', $summary['totalDepositsIqd'], 'IQD'];
-            $rows[] = ['', '', 'إجمالي الأرباح في الفترة (دينار)', $summary['totalProfitDepositsIqd'], 'IQD'];
-            $rows[] = ['', '', 'إجمالي السحوبات في الفترة (دينار)', $summary['totalWithdrawalsIqd'], 'IQD'];
+            $rows[] = ['', 'إجمالي الإيداعات في الفترة (دينار)', $summary['totalDepositsIqd'], 'IQD'];
+            $rows[] = ['', 'إجمالي السحوبات في الفترة (دينار)', $summary['totalWithdrawalsIqd'], 'IQD'];
         }
         if ($currencyFilter === '' || $currencyFilter === 'USD') {
-            $rows[] = ['', '', 'إجمالي الإيداعات في الفترة (دولار)', $summary['totalDepositsUsd'], 'USD'];
-            $rows[] = ['', '', 'إجمالي الأرباح في الفترة (دولار)', $summary['totalProfitDepositsUsd'], 'USD'];
-            $rows[] = ['', '', 'إجمالي السحوبات في الفترة (دولار)', $summary['totalWithdrawalsUsd'], 'USD'];
+            $rows[] = ['', 'إجمالي الإيداعات في الفترة (دولار)', $summary['totalDepositsUsd'], 'USD'];
+            $rows[] = ['', 'إجمالي السحوبات في الفترة (دولار)', $summary['totalWithdrawalsUsd'], 'USD'];
         }
 
         $periodSuffix = '';
@@ -352,7 +357,7 @@ class InvestorController extends Controller
             $investor->name,
             $headers,
             $rows,
-            [6, 20, 20, 16, 10, 16, 16, 18, 32, 14, 18, 18]
+            [6, 20, 16, 10, 16, 16, 18, 32, 14, 18, 18]
         );
     }
 
@@ -414,14 +419,13 @@ class InvestorController extends Controller
         $validated = $request->validate([
             'currency' => 'nullable|in:IQD,USD',
             'amount' => 'required|numeric|min:0.01',
-            'withdraw_from' => 'required|in:capital,profit',
+            'withdraw_from' => 'nullable|in:auto,capital,profit',
             'transaction_date' => 'required|date',
             'notes' => 'nullable|string|max:1000',
         ], [
             'currency.in' => 'العملة يجب أن تكون دينار (IQD) أو دولار (USD).',
             'amount.required' => 'يرجى إدخال مبلغ السحب.',
             'amount.min' => 'يجب أن يكون مبلغ السحب أكبر من الصفر.',
-            'withdraw_from.required' => 'يرجى تحديد مصدر السحب (رأس المال أو الأرباح).',
             'transaction_date.required' => 'يرجى تحديد تاريخ العملية.',
         ]);
 
@@ -431,7 +435,7 @@ class InvestorController extends Controller
             $this->vaultService->withdraw(
                 $investor,
                 (float) $validated['amount'],
-                $validated['withdraw_from'],
+                $validated['withdraw_from'] ?? 'auto',
                 $validated['transaction_date'],
                 $validated['notes'] ?? null,
                 auth()->id(),

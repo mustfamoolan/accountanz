@@ -38,19 +38,19 @@ export function TransactionBadge({ type, className }: TransactionBadgeProps) {
             className: 'bg-purple-500/10 text-purple-600 border-purple-500/20 dark:text-purple-400',
         },
         capital_withdrawal: {
-            label: 'سحب (رأس مال)',
-            className: 'bg-amber-500/10 text-amber-600 border-amber-500/20 dark:text-amber-400',
+            label: 'سحب',
+            className: 'bg-rose-500/10 text-rose-600 border-rose-500/20 dark:text-rose-400',
         },
         profit_deposit: {
-            label: 'إيداع ربح',
-            className: 'bg-teal-500/10 text-teal-600 border-teal-500/20 dark:text-teal-400',
+            label: 'إيداع',
+            className: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20 dark:text-emerald-400',
         },
         profit_distribution: {
             label: 'إثبات أرباح',
             className: 'bg-teal-500/10 text-teal-600 border-teal-500/20 dark:text-teal-400',
         },
         profit_withdrawal: {
-            label: 'سحب (أرباح)',
+            label: 'سحب',
             className: 'bg-rose-500/10 text-rose-600 border-rose-500/20 dark:text-rose-400',
         },
         expense: {

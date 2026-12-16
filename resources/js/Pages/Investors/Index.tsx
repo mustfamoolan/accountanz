@@ -55,6 +55,8 @@ interface Investor {
     status: 'active' | 'inactive' | string;
     notes?: string | null;
     transactions_count?: number;
+    deposited_iqd?: number | string | null;
+    deposited_usd?: number | string | null;
 }
 
 interface LogTransaction {
@@ -80,6 +82,10 @@ interface Props {
         totalDeposits: number;
         totalProfitDeposits: number;
         totalWithdrawals: number;
+        totalDepositsIqd?: number;
+        totalDepositsUsd?: number;
+        totalWithdrawalsIqd?: number;
+        totalWithdrawalsUsd?: number;
         transactionsCount: number;
     };
     filters?: {
@@ -92,6 +98,8 @@ interface Props {
         totalCapital: number;
         totalProfits: number;
         totalBalance: number;
+        totalBalanceIqd?: number;
+        totalBalanceUsd?: number;
         totalWithdrawnCapital: number;
         totalWithdrawnProfits: number;
         totalWithdrawn: number;
@@ -299,8 +307,7 @@ export default function InvestorsIndex({
                             >
                                 <option value="">كل الحركات</option>
                                 <option value="deposit">إيداع</option>
-                                <option value="withdrawal">سحب (الكل)</option>
-                                <option value="profit_deposit">إيداع ربح</option>
+                                <option value="withdrawal">سحب</option>
                             </select>
                         </div>
 
@@ -358,13 +365,10 @@ export default function InvestorsIndex({
                                 حركات السجل ضمن الفلتر: <strong className="font-mono text-foreground">{periodStats.transactionsCount}</strong>
                             </span>
                             <span>
-                                إجمالي الإيداعات: <strong className="font-mono text-emerald-600">{periodStats.totalDeposits.toLocaleString()}</strong>
+                                إجمالي المودع: <strong className="font-mono text-emerald-600">{periodStats.totalDeposits.toLocaleString()}</strong>
                             </span>
                             <span>
-                                إجمالي الأرباح المودعة: <strong className="font-mono text-teal-600">{periodStats.totalProfitDeposits.toLocaleString()}</strong>
-                            </span>
-                            <span>
-                                إجمالي السحوبات: <strong className="font-mono text-rose-600">{periodStats.totalWithdrawals.toLocaleString()}</strong>
+                                إجمالي المسحوب: <strong className="font-mono text-rose-600">{periodStats.totalWithdrawals.toLocaleString()}</strong>
                             </span>
                         </div>
                     )}
@@ -489,24 +493,34 @@ export default function InvestorsIndex({
 
                                         <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground bg-muted/30 rounded-lg px-2.5 py-2">
                                             <div>
-                                                رأس المال:{' '}
-                                                <strong className="font-mono text-foreground" dir="ltr">
-                                                    {Number(inv.capital_balance).toLocaleString()} د.ع
+                                                المودع:{' '}
+                                                <strong className="font-mono text-emerald-600" dir="ltr">
+                                                    {Number(inv.deposited_iqd || 0).toLocaleString()} د.ع
                                                 </strong>
-                                                {Number(inv.capital_balance_usd || 0) > 0 && (
+                                                {Number(inv.deposited_usd || 0) > 0 && (
                                                     <span className="block font-mono text-blue-600" dir="ltr">
-                                                        ${Number(inv.capital_balance_usd).toLocaleString()}
+                                                        ${Number(inv.deposited_usd).toLocaleString()}
                                                     </span>
                                                 )}
                                             </div>
                                             <div>
-                                                الأرباح:{' '}
-                                                <strong className="font-mono text-emerald-600" dir="ltr">
-                                                    {Number(inv.profit_balance).toLocaleString()} د.ع
+                                                المسحوب:{' '}
+                                                <strong className="font-mono text-rose-600" dir="ltr">
+                                                    {(
+                                                        Number(inv.total_withdrawn_capital || 0) +
+                                                        Number(inv.total_withdrawn_profits || 0)
+                                                    ).toLocaleString()}{' '}
+                                                    د.ع
                                                 </strong>
-                                                {Number(inv.profit_balance_usd || 0) > 0 && (
+                                                {Number(inv.total_withdrawn_capital_usd || 0) +
+                                                    Number(inv.total_withdrawn_profits_usd || 0) >
+                                                    0 && (
                                                     <span className="block font-mono text-blue-600" dir="ltr">
-                                                        ${Number(inv.profit_balance_usd).toLocaleString()}
+                                                        $
+                                                        {(
+                                                            Number(inv.total_withdrawn_capital_usd || 0) +
+                                                            Number(inv.total_withdrawn_profits_usd || 0)
+                                                        ).toLocaleString()}
                                                     </span>
                                                 )}
                                             </div>
@@ -592,21 +606,31 @@ export default function InvestorsIndex({
                         <table className="w-full mt-3 border-collapse border border-slate-700 text-xs">
                             <tbody>
                                 <tr>
-                                    <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">إجمالي رؤوس الأموال:</td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">إجمالي أرصدة الدينار (IQD):</td>
                                     <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
-                                        {stats.totalCapital.toLocaleString()}
+                                        {(stats.totalBalanceIqd ?? stats.totalBalance).toLocaleString()} IQD
                                     </td>
-                                    <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">إجمالي الأرباح المتوفرة:</td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-emerald-50">إجمالي المودع (دينار):</td>
                                     <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
-                                        {stats.totalProfits.toLocaleString()}
+                                        {(periodStats.totalDepositsIqd ?? 0).toLocaleString()} IQD
                                     </td>
-                                    <td className="border border-slate-700 p-1.5 font-bold bg-emerald-50">إيداعات الفترة:</td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-rose-50">إجمالي المسحوب (دينار):</td>
                                     <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
-                                        {periodStats.totalDeposits.toLocaleString()}
+                                        {(periodStats.totalWithdrawalsIqd ?? 0).toLocaleString()} IQD
                                     </td>
-                                    <td className="border border-slate-700 p-1.5 font-bold bg-rose-50">سحوبات الفترة:</td>
+                                </tr>
+                                <tr>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-slate-100">إجمالي أرصدة الدولار (USD):</td>
                                     <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
-                                        {periodStats.totalWithdrawals.toLocaleString()}
+                                        {(stats.totalBalanceUsd ?? 0).toLocaleString()} USD
+                                    </td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-emerald-50">إجمالي المودع (دولار):</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
+                                        {(periodStats.totalDepositsUsd ?? 0).toLocaleString()} USD
+                                    </td>
+                                    <td className="border border-slate-700 p-1.5 font-bold bg-rose-50">إجمالي المسحوب (دولار):</td>
+                                    <td className="border border-slate-700 p-1.5 font-mono font-bold" dir="ltr">
+                                        {(periodStats.totalWithdrawalsUsd ?? 0).toLocaleString()} USD
                                     </td>
                                 </tr>
                             </tbody>
@@ -619,7 +643,6 @@ export default function InvestorsIndex({
                     <thead>
                         <tr className="bg-slate-200 border border-slate-700 font-bold text-slate-900 text-center">
                             <th className="border border-slate-700 p-1.5 w-8">#</th>
-                            <th className="border border-slate-700 p-1.5">رقم المرجع</th>
                             <th className="border border-slate-700 p-1.5">المستثمر</th>
                             <th className="border border-slate-700 p-1.5">نوع العملية</th>
                             <th className="border border-slate-700 p-1.5">المبلغ</th>
@@ -636,7 +659,6 @@ export default function InvestorsIndex({
                             return (
                                 <tr key={tx.id} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
                                     <td className="border border-slate-700 p-1 text-center font-mono">{idx + 1}</td>
-                                    <td className="border border-slate-700 p-1 font-mono">{tx.reference_no}</td>
                                     <td className="border border-slate-700 p-1 font-semibold">
                                         {tx.investor ? `${tx.investor.name} (${tx.investor.code})` : '—'}
                                     </td>
@@ -668,7 +690,7 @@ export default function InvestorsIndex({
                         })}
                         {allLogTransactions.length === 0 && (
                             <tr>
-                                <td colSpan={10} className="border border-slate-700 p-3 text-center text-slate-500">
+                                <td colSpan={9} className="border border-slate-700 p-3 text-center text-slate-500">
                                     لا توجد حركات مسجلة ضمن الفترة المحددة.
                                 </td>
                             </tr>

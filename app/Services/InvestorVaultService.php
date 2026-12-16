@@ -116,7 +116,7 @@ class InvestorVaultService
     }
 
     /**
-     * Manual withdrawal from the investor's private vault (from capital or profit) in IQD or USD.
+     * Manual withdrawal from the investor's private vault in IQD or USD.
      */
     public function withdraw(
         Investor $investor,
@@ -131,7 +131,7 @@ class InvestorVaultService
             throw new Exception('يجب أن يكون مبلغ السحب أكبر من الصفر.');
         }
 
-        if (!in_array($withdrawFrom, ['capital', 'profit'], true)) {
+        if (!in_array($withdrawFrom, ['auto', 'capital', 'profit'], true)) {
             throw new Exception('جهة السحب المحددة غير صالحة.');
         }
 
@@ -144,9 +144,26 @@ class InvestorVaultService
             $profitBefore = (float) $locked->{$cols['profit']};
             $totalBefore = $capitalBefore + $profitBefore;
 
-            if ($withdrawFrom === 'profit') {
+            if ($withdrawFrom === 'auto') {
+                if ($totalBefore < $amount) {
+                    throw new Exception('الرصيد المتاح في خزنة المساهم غير كافٍ. المتوفر: ' . number_format($totalBefore, 2) . ' ' . $cols['currency']);
+                }
+
+                $fromProfit = min($profitBefore, $amount);
+                $fromCapital = $amount - $fromProfit;
+
+                $locked->{$cols['profit']} = $profitBefore - $fromProfit;
+                $locked->{$cols['capital']} = $capitalBefore - $fromCapital;
+                $locked->{$cols['withdrawn_profits']} = (float) $locked->{$cols['withdrawn_profits']} + $fromProfit;
+                $locked->{$cols['withdrawn_capital']} = (float) $locked->{$cols['withdrawn_capital']} + $fromCapital;
+
+                $balanceBefore = $totalBefore;
+                $balanceAfter = $totalBefore - $amount;
+                $totalAfter = $balanceAfter;
+                $type = $fromCapital > 0 ? 'capital_withdrawal' : 'profit_withdrawal';
+            } elseif ($withdrawFrom === 'profit') {
                 if ($profitBefore < $amount) {
-                    throw new Exception('رصيد أرباح المساهم غير كافٍ. المتوفر: ' . number_format($profitBefore, 2) . ' ' . $cols['currency']);
+                    throw new Exception('الرصيد المتاح غير كافٍ. المتوفر: ' . number_format($profitBefore, 2) . ' ' . $cols['currency']);
                 }
 
                 $balanceBefore = $profitBefore;
@@ -157,7 +174,7 @@ class InvestorVaultService
                 $totalAfter = $capitalBefore + $balanceAfter;
             } else {
                 if ($capitalBefore < $amount) {
-                    throw new Exception('رصيد رأس مال المساهم غير كافٍ. المتوفر: ' . number_format($capitalBefore, 2) . ' ' . $cols['currency']);
+                    throw new Exception('الرصيد المتاح غير كافٍ. المتوفر: ' . number_format($capitalBefore, 2) . ' ' . $cols['currency']);
                 }
 
                 $balanceBefore = $capitalBefore;
