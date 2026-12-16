@@ -204,7 +204,6 @@ class TreasuryController extends Controller
 
         $headers = [
             '#',
-            'رقم الحركة',
             'نوع العملية',
             'المبلغ',
             'العملة',
@@ -220,7 +219,6 @@ class TreasuryController extends Controller
         foreach ($transactions as $index => $tx) {
             $rows[] = [
                 $index + 1,
-                $tx->reference_no,
                 $tx->type === 'deposit' ? 'إيداع' : 'سحب',
                 (float) $tx->amount,
                 $tx->currency,
@@ -237,14 +235,14 @@ class TreasuryController extends Controller
         $currencyFilter = $request->input('currency', '');
         $rows[] = [];
         if ($currencyFilter === '' || $currencyFilter === 'IQD') {
-            $rows[] = ['', '', 'إجمالي الإيداعات (دينار)', $summary['totalDepositsIqd'], 'IQD'];
-            $rows[] = ['', '', 'إجمالي السحوبات (دينار)', $summary['totalWithdrawalsIqd'], 'IQD'];
-            $rows[] = ['', '', 'الرصيد الحالي في الخزنة (دينار)', (float) $vaultIqd->balance, 'IQD'];
+            $rows[] = ['', 'إجمالي الإيداعات (دينار)', $summary['totalDepositsIqd'], 'IQD'];
+            $rows[] = ['', 'إجمالي السحوبات (دينار)', $summary['totalWithdrawalsIqd'], 'IQD'];
+            $rows[] = ['', 'الرصيد الحالي في الخزنة (دينار)', (float) $vaultIqd->balance, 'IQD'];
         }
         if ($currencyFilter === '' || $currencyFilter === 'USD') {
-            $rows[] = ['', '', 'إجمالي الإيداعات (دولار)', $summary['totalDepositsUsd'], 'USD'];
-            $rows[] = ['', '', 'إجمالي السحوبات (دولار)', $summary['totalWithdrawalsUsd'], 'USD'];
-            $rows[] = ['', '', 'الرصيد الحالي في الخزنة (دولار)', (float) $vaultUsd->balance, 'USD'];
+            $rows[] = ['', 'إجمالي الإيداعات (دولار)', $summary['totalDepositsUsd'], 'USD'];
+            $rows[] = ['', 'إجمالي السحوبات (دولار)', $summary['totalWithdrawalsUsd'], 'USD'];
+            $rows[] = ['', 'الرصيد الحالي في الخزنة (دولار)', (float) $vaultUsd->balance, 'USD'];
         }
 
         $periodSuffix = '';
@@ -258,7 +256,7 @@ class TreasuryController extends Controller
             'كشف الخزنة',
             $headers,
             $rows,
-            [6, 20, 14, 16, 10, 16, 16, 36, 14, 18, 18]
+            [6, 14, 16, 10, 16, 16, 36, 14, 18, 18]
         );
     }
 

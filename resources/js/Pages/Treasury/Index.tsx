@@ -203,15 +203,6 @@ export default function TreasuryIndex({
     // Columns for DataGrid
     const columns: Column<Transaction>[] = [
         {
-            header: 'رقم الحركة',
-            align: 'right',
-            cell: (tx) => (
-                <span className="font-mono text-xs font-semibold text-primary">
-                    {tx.reference_no}
-                </span>
-            ),
-        },
-        {
             header: 'نوع العملية',
             align: 'center',
             cell: (tx) => <TransactionBadge type={tx.type} />,
@@ -298,8 +289,10 @@ export default function TreasuryIndex({
     const renderMobileCard = (tx: Transaction) => (
         <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between">
-                <span className="font-mono font-bold text-primary">{tx.reference_no}</span>
                 <TransactionBadge type={tx.type} />
+                <span className="font-mono text-[11px] text-muted-foreground" dir="ltr">
+                    {new Date(tx.transaction_date).toLocaleDateString('ar-IQ')}
+                </span>
             </div>
             <div className="flex justify-between items-center font-bold">
                 <span className="truncate max-w-[200px] text-foreground">{tx.description}</span>
@@ -318,7 +311,7 @@ export default function TreasuryIndex({
                 <span>
                     الرصيد بعد: <strong className="font-mono">{Number(tx.balance_after).toLocaleString()} {tx.currency}</strong>
                 </span>
-                <span dir="ltr">{new Date(tx.transaction_date).toLocaleDateString('ar-IQ')}</span>
+                <span>{tx.creator?.name || 'النظام'}</span>
             </div>
         </div>
     );
@@ -480,11 +473,11 @@ export default function TreasuryIndex({
                         <div className="space-y-1.5 lg:col-span-2">
                             <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
                                 <Search className="h-3.5 w-3.5" />
-                                <span>بحث (رقم الحركة أو البيان)</span>
+                                <span>بحث في البيان والتفاصيل</span>
                             </Label>
                             <Input
                                 type="text"
-                                placeholder="ابحث برقم الحركة أو التفاصيل..."
+                                placeholder="ابحث في التفاصيل أو البيان..."
                                 value={searchFilter}
                                 onChange={(e) => setSearchFilter(e.target.value)}
                                 className="h-9 text-xs"
@@ -653,7 +646,6 @@ export default function TreasuryIndex({
                     <thead>
                         <tr className="bg-slate-200 border border-slate-700 font-bold text-slate-900 text-center">
                             <th className="border border-slate-700 p-1.5 w-8">#</th>
-                            <th className="border border-slate-700 p-1.5">رقم الحركة</th>
                             <th className="border border-slate-700 p-1.5">نوع العملية</th>
                             <th className="border border-slate-700 p-1.5">المبلغ</th>
                             <th className="border border-slate-700 p-1.5">الرصيد قبل</th>
@@ -669,7 +661,6 @@ export default function TreasuryIndex({
                             return (
                                 <tr key={tx.id} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
                                     <td className="border border-slate-700 p-1 text-center font-mono">{idx + 1}</td>
-                                    <td className="border border-slate-700 p-1 font-mono">{tx.reference_no}</td>
                                     <td className="border border-slate-700 p-1 text-center font-semibold">
                                         {isDeposit ? 'إيداع' : 'سحب'}
                                     </td>
@@ -698,7 +689,7 @@ export default function TreasuryIndex({
                         })}
                         {printRows.length === 0 && (
                             <tr>
-                                <td colSpan={9} className="border border-slate-700 p-3 text-center text-slate-500">
+                                <td colSpan={8} className="border border-slate-700 p-3 text-center text-slate-500">
                                     لا توجد حركات مسجلة ضمن الفترة المحددة.
                                 </td>
                             </tr>
