@@ -62,11 +62,6 @@ export default function Dashboard({ metrics, recentTransactions = [] }: Props) {
 
     const columns: Column<Transaction>[] = [
         {
-            header: 'رقم المرجع',
-            accessorKey: 'reference_no',
-            className: 'font-mono font-bold text-xs text-primary whitespace-nowrap',
-        },
-        {
             header: 'نوع العملية',
             cell: (tx) => <TransactionBadge type={tx.type} />,
         },
@@ -121,8 +116,10 @@ export default function Dashboard({ metrics, recentTransactions = [] }: Props) {
     const renderMobileCard = (tx: Transaction) => (
         <div className="space-y-1.5 text-xs">
             <div className="flex items-center justify-between">
-                <span className="font-mono font-bold text-primary">{tx.reference_no}</span>
                 <TransactionBadge type={tx.type} />
+                <span className="font-mono text-[11px] text-muted-foreground" dir="ltr">
+                    {new Date(tx.transaction_date).toLocaleDateString('ar-IQ')}
+                </span>
             </div>
             <div className="flex justify-between items-center font-semibold text-foreground">
                 <span className="truncate max-w-[200px]">{tx.description}</span>
@@ -130,7 +127,7 @@ export default function Dashboard({ metrics, recentTransactions = [] }: Props) {
             </div>
             <div className="flex justify-between items-center text-[10px] text-muted-foreground pt-1 border-t border-border/50">
                 <span>الرصيد بعد: <strong className="font-mono">{Number(tx.balance_after).toLocaleString()} {tx.currency}</strong></span>
-                <span dir="ltr">{new Date(tx.transaction_date).toLocaleDateString('ar-IQ')}</span>
+                <span>{tx.creator?.name || 'النظام'}</span>
             </div>
         </div>
     );
