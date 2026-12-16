@@ -9,6 +9,7 @@ import {
     Column,
     TransactionBadge,
     MoneyDisplay,
+    MoneyInput,
 } from '@/components/common';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -764,15 +765,11 @@ export default function TreasuryIndex({
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-semibold">المبلغ *</Label>
                                 <div className="relative">
-                                    <Input
-                                        type="number"
-                                        step="any"
-                                        min="0.01"
+                                    <MoneyInput
                                         placeholder="0.00"
                                         value={depositForm.data.amount}
-                                        onChange={(e) => depositForm.setData('amount', e.target.value)}
+                                        onValueChange={(val) => depositForm.setData('amount', val)}
                                         className="h-10 font-mono text-sm pl-16 text-left"
-                                        dir="ltr"
                                         required
                                     />
                                     <span className="absolute left-3 top-2.5 text-xs font-bold text-muted-foreground">
@@ -904,16 +901,11 @@ export default function TreasuryIndex({
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-semibold">المبلغ المراد سحبه *</Label>
                                 <div className="relative">
-                                    <Input
-                                        type="number"
-                                        step="any"
-                                        min="0.01"
-                                        max={currentWithdrawBalance > 0 ? currentWithdrawBalance : undefined}
+                                    <MoneyInput
                                         placeholder="0.00"
                                         value={withdrawForm.data.amount}
-                                        onChange={(e) => withdrawForm.setData('amount', e.target.value)}
+                                        onValueChange={(val) => withdrawForm.setData('amount', val)}
                                         className="h-10 font-mono text-sm pl-16 text-left"
-                                        dir="ltr"
                                         required
                                     />
                                     <span className="absolute left-3 top-2.5 text-xs font-bold text-muted-foreground">

@@ -287,7 +287,7 @@ export default function InvestorsIndex({
                             <Input
                                 value={search}
                                 onChange={(e) => setSearch(e.target.value)}
-                                placeholder="الاسم، الكود، أو رقم الهاتف..."
+                                placeholder="الاسم أو رقم الهاتف..."
                                 className="h-9 text-xs"
                             />
                         </div>
@@ -402,12 +402,6 @@ export default function InvestorsIndex({
                                                         {inv.name}
                                                     </Link>
                                                     <div className="flex items-center gap-1.5 mt-0.5">
-                                                        <Badge
-                                                            variant="outline"
-                                                            className="font-mono text-[10px] font-bold text-primary"
-                                                        >
-                                                            {inv.code}
-                                                        </Badge>
                                                         <Badge
                                                             variant={inv.status === 'active' ? 'default' : 'secondary'}
                                                             className="text-[10px]"
@@ -660,7 +654,7 @@ export default function InvestorsIndex({
                                 <tr key={tx.id} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
                                     <td className="border border-slate-700 p-1 text-center font-mono">{idx + 1}</td>
                                     <td className="border border-slate-700 p-1 font-semibold">
-                                        {tx.investor ? `${tx.investor.name} (${tx.investor.code})` : '—'}
+                                        {tx.investor ? tx.investor.name : '—'}
                                     </td>
                                     <td className="border border-slate-700 p-1 text-center">
                                         {tx.type_label || tx.type}

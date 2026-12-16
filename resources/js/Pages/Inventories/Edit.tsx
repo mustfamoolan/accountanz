@@ -1,7 +1,7 @@
 import { useState, useMemo, FormEventHandler } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { PageHeader, StatCard, StatGrid, MoneyDisplay } from '@/components/common';
+import { PageHeader, StatCard, StatGrid, MoneyDisplay, MoneyInput } from '@/components/common';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -412,13 +412,10 @@ export default function InventoryEdit({ inventory }: Props) {
 
                                         {/* نطلب */}
                                         <td className="p-1.5">
-                                            <Input
-                                                type="number"
-                                                step="any"
+                                            <MoneyInput
                                                 value={row.receivable_amount}
-                                                onChange={(e) => updateRow(idx, 'receivable_amount', e.target.value)}
+                                                onValueChange={(val) => updateRow(idx, 'receivable_amount', val)}
                                                 placeholder="0"
-                                                dir="ltr"
                                                 className="h-8 text-xs font-mono font-bold text-right"
                                             />
                                         </td>
@@ -434,13 +431,10 @@ export default function InventoryEdit({ inventory }: Props) {
 
                                         {/* مطلوبين */}
                                         <td className="p-1.5">
-                                            <Input
-                                                type="number"
-                                                step="any"
+                                            <MoneyInput
                                                 value={row.payable_amount}
-                                                onChange={(e) => updateRow(idx, 'payable_amount', e.target.value)}
+                                                onValueChange={(val) => updateRow(idx, 'payable_amount', val)}
                                                 placeholder="0"
-                                                dir="ltr"
                                                 className="h-8 text-xs font-mono font-bold text-right text-amber-600 dark:text-amber-400"
                                             />
                                         </td>
@@ -456,13 +450,10 @@ export default function InventoryEdit({ inventory }: Props) {
 
                                         {/* كمرك */}
                                         <td className="p-1.5">
-                                            <Input
-                                                type="number"
-                                                step="any"
+                                            <MoneyInput
                                                 value={row.custom_amount}
-                                                onChange={(e) => updateRow(idx, 'custom_amount', e.target.value)}
+                                                onValueChange={(val) => updateRow(idx, 'custom_amount', val)}
                                                 placeholder="0"
-                                                dir="ltr"
                                                 className="h-8 text-xs font-mono font-bold text-right text-blue-600 dark:text-blue-400"
                                             />
                                         </td>
@@ -478,13 +469,10 @@ export default function InventoryEdit({ inventory }: Props) {
 
                                         {/* نثريات */}
                                         <td className="p-1.5">
-                                            <Input
-                                                type="number"
-                                                step="any"
+                                            <MoneyInput
                                                 value={row.expense_amount}
-                                                onChange={(e) => updateRow(idx, 'expense_amount', e.target.value)}
+                                                onValueChange={(val) => updateRow(idx, 'expense_amount', val)}
                                                 placeholder="0"
-                                                dir="ltr"
                                                 className="h-8 text-xs font-mono font-bold text-right text-emerald-600 dark:text-emerald-400"
                                             />
                                         </td>
@@ -561,15 +549,12 @@ export default function InventoryEdit({ inventory }: Props) {
                                     </Label>
                                     <span className="text-[11px] text-muted-foreground">دينار عراقي</span>
                                 </div>
-                                <Input
+                                <MoneyInput
                                     id="actual_cash"
-                                    type="number"
-                                    step="any"
                                     placeholder="أدخل مبلغ الكاش في الصندوق..."
                                     value={formData.actual_cash}
-                                    onChange={(e) => setData('actual_cash', e.target.value)}
+                                    onValueChange={(val) => setData('actual_cash', val)}
                                     className="h-10 font-mono font-bold text-sm"
-                                    dir="ltr"
                                 />
                             </div>
 
@@ -580,15 +565,12 @@ export default function InventoryEdit({ inventory }: Props) {
                                     </Label>
                                     <span className="text-[11px] text-muted-foreground">دينار عراقي</span>
                                 </div>
-                                <Input
+                                <MoneyInput
                                     id="bank_balance"
-                                    type="number"
-                                    step="any"
                                     placeholder="أدخل إجمالي أرصدة الحسابات المصرفية..."
                                     value={formData.bank_balance}
-                                    onChange={(e) => setData('bank_balance', e.target.value)}
+                                    onValueChange={(val) => setData('bank_balance', val)}
                                     className="h-10 font-mono font-bold text-sm"
-                                    dir="ltr"
                                 />
                             </div>
 
@@ -601,14 +583,12 @@ export default function InventoryEdit({ inventory }: Props) {
                                         الموجود الكلي من الجرد السابق
                                     </Badge>
                                 </div>
-                                <Input
+                                <MoneyInput
                                     id="previous_net_worth"
-                                    type="number"
-                                    step="any"
+                                    allowNegative
                                     value={formData.previous_net_worth}
-                                    onChange={(e) => setData('previous_net_worth', e.target.value)}
+                                    onValueChange={(val) => setData('previous_net_worth', val)}
                                     className="h-9 font-mono text-xs bg-muted/30"
-                                    dir="ltr"
                                 />
                                 <p className="text-[11px] text-muted-foreground flex items-center gap-1">
                                     <Info className="h-3 w-3 text-primary shrink-0" />

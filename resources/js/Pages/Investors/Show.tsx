@@ -10,6 +10,7 @@ import {
     Column,
     TransactionBadge,
     MoneyDisplay,
+    MoneyInput,
 } from '@/components/common';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -415,17 +416,12 @@ export default function InvestorShow({
                     }`}
                     icon={User}
                     badge={
-                        <div className="flex items-center gap-1.5">
-                            <Badge variant="outline" className="font-mono text-xs font-bold text-primary">
-                                {investor.code}
-                            </Badge>
-                            <Badge
-                                variant={investor.status === 'active' ? 'default' : 'secondary'}
-                                className="text-[10px]"
-                            >
-                                {investor.status === 'active' ? 'نشط' : 'متوقف'}
-                            </Badge>
-                        </div>
+                        <Badge
+                            variant={investor.status === 'active' ? 'default' : 'secondary'}
+                            className="text-[10px]"
+                        >
+                            {investor.status === 'active' ? 'نشط' : 'متوقف'}
+                        </Badge>
                     }
                     actions={
                         <div className="flex flex-wrap items-center gap-2">
@@ -687,7 +683,7 @@ export default function InvestorShow({
                         <div className="text-right">
                             <h1 className="text-xl font-black text-slate-900">كشف حساب خزنة المستثمر الخاصة</h1>
                             <p className="text-xs font-semibold text-slate-700 mt-0.5">
-                                المستثمر: {investor.name} ({investor.code})
+                                المساهم: {investor.name}
                                 {investor.phone ? ` | الهاتف: ${investor.phone}` : ''}
                             </p>
                             {investor.notes && (
@@ -850,16 +846,12 @@ export default function InvestorShow({
                             <Label htmlFor="dep-amount" className="text-xs font-semibold">
                                 المبلغ ({depositForm.data.currency}) <span className="text-destructive">*</span>
                             </Label>
-                            <Input
+                            <MoneyInput
                                 id="dep-amount"
-                                type="number"
-                                step="any"
-                                min="0.01"
                                 placeholder="0.00"
-                                dir="ltr"
                                 className="text-lg font-mono font-bold"
                                 value={depositForm.data.amount}
-                                onChange={(e) => depositForm.setData('amount', e.target.value)}
+                                onValueChange={(val) => depositForm.setData('amount', val)}
                                 required
                             />
                             {depositForm.errors.amount && (
@@ -959,17 +951,12 @@ export default function InvestorShow({
                             <Label htmlFor="with-amount" className="text-xs font-semibold">
                                 المبلغ ({withdrawForm.data.currency}) <span className="text-destructive">*</span>
                             </Label>
-                            <Input
+                            <MoneyInput
                                 id="with-amount"
-                                type="number"
-                                step="any"
-                                min="0.01"
-                                max={availableForWithdraw}
                                 placeholder="0.00"
-                                dir="ltr"
                                 className="text-lg font-mono font-bold"
                                 value={withdrawForm.data.amount}
-                                onChange={(e) => withdrawForm.setData('amount', e.target.value)}
+                                onValueChange={(val) => withdrawForm.setData('amount', val)}
                                 required
                             />
                             <p className="text-[11px] text-muted-foreground">

@@ -179,7 +179,6 @@ class InvestorController extends Controller
 
         $headers = [
             '#',
-            'كود المستثمر',
             'اسم المستثمر',
             'نوع العملية',
             'المبلغ',
@@ -197,7 +196,6 @@ class InvestorController extends Controller
         foreach ($transactions as $index => $tx) {
             $rows[] = [
                 $index + 1,
-                $tx->investor?->code ?? '-',
                 $tx->investor?->name ?? '-',
                 $tx->type_label,
                 (float) $tx->amount,
@@ -222,7 +220,7 @@ class InvestorController extends Controller
             'سجل المستثمرين',
             $headers,
             $rows,
-            [6, 14, 24, 18, 16, 10, 16, 16, 18, 32, 14, 18, 18]
+            [6, 24, 18, 16, 10, 16, 16, 18, 32, 14, 18, 18]
         );
     }
 
@@ -353,7 +351,7 @@ class InvestorController extends Controller
         }
 
         return $exporter->download(
-            "كشف_حساب_{$investor->code}_{$investor->name}" . $periodSuffix,
+            "كشف_حساب_{$investor->name}" . $periodSuffix,
             $investor->name,
             $headers,
             $rows,
